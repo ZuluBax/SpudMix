@@ -14,6 +14,7 @@ ApplicationWindow {
     color: Theme.window
 
     readonly property var busNames: EngineClient.buses.map(b => b.name)
+    property string openFxFor: ""  // set by --open-fx (screenshots / QA)
 
     function subtitleFor(name) {
         if (name.startsWith("H")) return qsTr("Hardware in")
@@ -87,6 +88,11 @@ ApplicationWindow {
                         onSoloToggled: on => EngineClient.setStripSolo(index, on)
                         onRouteToggled: (bus, on) => EngineClient.setRoute(index, bus, on)
                         onDeviceChosen: d => EngineClient.setStripDevice(index, d)
+                        eq: modelData.eq
+                        fx: modelData.fx
+                        denoiseAvailable: EngineClient.denoiseAvailable
+                        onEqMoved: (band, db) => EngineClient.setStripEq(index, band, db)
+                        onFxMoved: (e, v) => EngineClient.setStripFx(index, e, v)
                     }
                 }
             }
@@ -112,6 +118,10 @@ ApplicationWindow {
                         onGainMoved: db => EngineClient.setBusGain(index, db)
                         onMuteToggled: on => EngineClient.setBusMute(index, on)
                         onDeviceChosen: d => EngineClient.setBusDevice(index, d)
+                        eq: modelData.eq
+                        limiter: modelData.limiter
+                        onEqMoved: (band, db) => EngineClient.setBusEq(index, band, db)
+                        onLimiterToggled: on => EngineClient.setBusLimiter(index, on)
                     }
                 }
             }

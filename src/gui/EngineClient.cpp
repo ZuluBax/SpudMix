@@ -96,6 +96,7 @@ void EngineClient::handleMessage(const QJsonObject& message) {
 void EngineClient::applyState(const QJsonObject& state) {
     strips_ = state.value("strips").toArray().toVariantList();
     buses_ = state.value("buses").toArray().toVariantList();
+    denoiseAvailable_ = state.value("capabilities").toObject().value("denoise").toBool(false);
     emit stateChanged();
 }
 
@@ -133,4 +134,16 @@ void EngineClient::setStripDevice(int strip, const QString& device) {
 }
 void EngineClient::setBusDevice(int bus, const QString& device) {
     send({{"cmd", "set_device"}, {"bus", bus}, {"device", device}});
+}
+void EngineClient::setStripEq(int strip, const QString& band, double db) {
+    send({{"cmd", "set_strip"}, {"strip", strip}, {"eq", QJsonObject{{band, db}}}});
+}
+void EngineClient::setStripFx(int strip, const QString& effect, double amount) {
+    send({{"cmd", "set_strip"}, {"strip", strip}, {"fx", QJsonObject{{effect, amount}}}});
+}
+void EngineClient::setBusEq(int bus, const QString& band, double db) {
+    send({{"cmd", "set_bus"}, {"bus", bus}, {"eq", QJsonObject{{band, db}}}});
+}
+void EngineClient::setBusLimiter(int bus, bool on) {
+    send({{"cmd", "set_bus"}, {"bus", bus}, {"limiter", on}});
 }

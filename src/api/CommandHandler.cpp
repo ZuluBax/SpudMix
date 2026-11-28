@@ -1,6 +1,7 @@
 #include "api/CommandHandler.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <stdexcept>
 
@@ -18,6 +19,48 @@ float requireGain(const json& value) {
         throw std::invalid_argument("gain_db must be between -60 and 12");
     }
     return static_cast<float>(db);
+}
+
+float requireRange(const json& value, const std::string& key, float lo, float hi) {
+    if (!value.is_number()) throw std::invalid_argument(key + " must be a number");
+    const double v = value.get<double>();
+    if (!std::isfinite(v) || v < lo || v > hi) {
+        throw std::invalid_argument(key + " must be between " + std::to_string(static_cast<int>(lo)) +
+                                    " and " + std::to_string(static_cast<int>(hi)));
+    }
+    return static_cast<float>(v);
+}
+
+// {"low":dB,"mid":dB,"high":dB}, any subset. Returns (field index, value) pairs.
+std::vector<std::pair<int, float>> parseEq(const json& eq) {
+    if (!eq.is_object()) throw std::invalid_argument("eq must be an object like {\"low\": 3}");
+    std::vector<std::pair<int, float>> out;
+    for (const auto& [key, value] : eq.items()) {
+        const int idx = key == "low" ? 0 : key == "mid" ? 1 : key == "high" ? 2 : -1;
+        if (idx < 0) throw std::invalid_argument("eq bands are low, mid and high");
+        out.emplace_back(idx, requireRange(value, "eq." + key, kEqMinDb, kEqMaxDb));
+    }
+    return out;
+}
+
+void applyEq(EqSettings& eq, const std::vector<std::pair<int, float>>& bands) {
+    for (const auto& [idx, v] : bands) (idx == 0 ? eq.low : idx == 1 ? eq.mid : eq.high).store(v);
+}
+
+json eqJson(const EqSettings& eq) {
+    return {{"low", eq.low.load()}, {"mid", eq.mid.load()}, {"high", eq.high.load()}};
+}
+
+constexpr std::array<const char*, 5> kFxNames{"denoise", "gate", "comp", "delay", "reverb"};
+
+std::atomic<float>& fxField(StripFx& fx, std::size_t idx) {
+    switch (idx) {
+        case 0: return fx.denoise;
+        case 1: return fx.gate;
+        case 2: return fx.comp;
+        case 3: return fx.delay;
+        default: return fx.reverb;
+    }
 }
 
 bool requireBool(const json& value, const char* key) {
@@ -69,7 +112,11 @@ json CommandHandler::state() const {
     for (std::size_t s = 0; s < strips_.size(); ++s) {
         json routes = json::object();
         for (std::size_t b = 0; b < buses_.size(); ++b) routes[buses_[b].name] = mixer_.route(s, b);
+        json fx = json::object();
+        for (std::size_t i = 0; i < kFxNames.size(); ++i) fx[kFxNames[i]] = fxField(mixer_.stripFx(s), i).load();
         strips.push_back({{"name", strips_[s].name},
+                          {"eq", eqJson(mixer_.stripFx(s).eq)},
+                          {"fx", fx},
                           {"kind", kindName(strips_[s].kind)},
                           {"device", strips_[s].device},
                           {"gain_db", round1(mixer_.stripGainDb(s))},
@@ -80,12 +127,14 @@ json CommandHandler::state() const {
     json buses = json::array();
     for (std::size_t b = 0; b < buses_.size(); ++b) {
         buses.push_back({{"name", buses_[b].name},
+                         {"eq", eqJson(mixer_.busFx(b).eq)},
+                         {"limiter", mixer_.busFx(b).limiter.load()},
                          {"kind", kindName(buses_[b].kind)},
                          {"device", buses_[b].device},
                          {"gain_db", round1(mixer_.busGainDb(b))},
                          {"mute", mixer_.busMuted(b)}});
     }
-    return {{"strips", strips}, {"buses", buses}};
+    return {{"strips", strips}, {"buses", buses}, {"capabilities", {{"denoise", StripFx::denoiseAvailable()}}}};
 }
 
 json CommandHandler::takeMeters() {
@@ -114,6 +163,23 @@ CommandResult CommandHandler::setStrip(const json& request) {
     if (request.contains("gain_db")) gain = requireGain(request["gain_db"]);
     if (request.contains("mute")) mute = requireBool(request["mute"], "mute");
     if (request.contains("solo")) solo = requireBool(request["solo"], "solo");
+    std::vector<std::pair<int, float>> eqBands;
+    std::vector<std::pair<std::size_t, float>> fxValues;
+    if (request.contains("eq")) eqBands = parseEq(request["eq"]);
+    if (request.contains("fx")) {
+        const json& fx = request["fx"];
+        if (!fx.is_object()) throw std::invalid_argument("fx must be an object like {\"comp\": 5}");
+        for (const auto& [key, value] : fx.items()) {
+            std::size_t idx = kFxNames.size();
+            for (std::size_t i = 0; i < kFxNames.size(); ++i) if (key == kFxNames[i]) idx = i;
+            if (idx == kFxNames.size()) throw std::invalid_argument("unknown effect \"" + key + "\"");
+            const float v = requireRange(value, "fx." + key, 0.0F, kKnobMax);
+            if (idx == 0 && v > 0.0F && !StripFx::denoiseAvailable()) {
+                throw std::invalid_argument("denoiser not available (RNNoise library not installed)");
+            }
+            fxValues.emplace_back(idx, v);
+        }
+    }
     if (request.contains("routes")) {
         const json& r = request["routes"];
         if (!r.is_object()) throw std::invalid_argument("routes must be an object like {\"A1\": true}");
@@ -121,8 +187,12 @@ CommandResult CommandHandler::setStrip(const json& request) {
             routes.emplace_back(resolve(json(bus), buses_, "bus"), requireBool(on, "route"));
         }
     }
-    if (!gain && !mute && !solo && routes.empty()) throw std::invalid_argument("nothing to change");
+    if (!gain && !mute && !solo && routes.empty() && eqBands.empty() && fxValues.empty()) {
+        throw std::invalid_argument("nothing to change");
+    }
 
+    applyEq(mixer_.stripFx(s).eq, eqBands);
+    for (const auto& [idx, v] : fxValues) fxField(mixer_.stripFx(s), idx).store(v);
     if (gain) mixer_.setStripGainDb(s, *gain);
     if (mute) mixer_.setStripMute(s, *mute);
     if (solo) mixer_.setStripSolo(s, *solo);
@@ -135,9 +205,15 @@ CommandResult CommandHandler::setBus(const json& request) {
     const std::size_t b = resolve(request["bus"], buses_, "bus");
     std::optional<float> gain;
     std::optional<bool> mute;
+    std::optional<bool> limiter;
+    std::vector<std::pair<int, float>> eqBands;
     if (request.contains("gain_db")) gain = requireGain(request["gain_db"]);
     if (request.contains("mute")) mute = requireBool(request["mute"], "mute");
-    if (!gain && !mute) throw std::invalid_argument("nothing to change");
+    if (request.contains("limiter")) limiter = requireBool(request["limiter"], "limiter");
+    if (request.contains("eq")) eqBands = parseEq(request["eq"]);
+    if (!gain && !mute && !limiter && eqBands.empty()) throw std::invalid_argument("nothing to change");
+    applyEq(mixer_.busFx(b).eq, eqBands);
+    if (limiter) mixer_.busFx(b).limiter.store(*limiter);
     if (gain) mixer_.setBusGainDb(b, *gain);
     if (mute) mixer_.setBusMute(b, *mute);
     return {{{"ok", true}}, true, std::nullopt};

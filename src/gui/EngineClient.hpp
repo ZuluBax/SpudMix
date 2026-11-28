@@ -25,6 +25,7 @@ class EngineClient : public QObject {
     Q_PROPERTY(QString lastError READ lastError NOTIFY lastErrorChanged)
     Q_PROPERTY(QVariantList inputDevices READ inputDevices NOTIFY devicesChanged)
     Q_PROPERTY(QVariantList outputDevices READ outputDevices NOTIFY devicesChanged)
+    Q_PROPERTY(bool denoiseAvailable READ denoiseAvailable NOTIFY stateChanged)
 
 public:
     explicit EngineClient(QObject* parent = nullptr);
@@ -38,6 +39,7 @@ public:
     [[nodiscard]] QString lastError() const { return lastError_; }
     [[nodiscard]] QVariantList inputDevices() const { return inputDevices_; }
     [[nodiscard]] QVariantList outputDevices() const { return outputDevices_; }
+    [[nodiscard]] bool denoiseAvailable() const { return denoiseAvailable_; }
 
     Q_INVOKABLE void setStripGain(int strip, double db);
     Q_INVOKABLE void setStripMute(int strip, bool on);
@@ -47,6 +49,10 @@ public:
     Q_INVOKABLE void setBusMute(int bus, bool on);
     Q_INVOKABLE void setStripDevice(int strip, const QString& device);  // "" = none
     Q_INVOKABLE void setBusDevice(int bus, const QString& device);
+    Q_INVOKABLE void setStripEq(int strip, const QString& band, double db);
+    Q_INVOKABLE void setStripFx(int strip, const QString& effect, double amount);
+    Q_INVOKABLE void setBusEq(int bus, const QString& band, double db);
+    Q_INVOKABLE void setBusLimiter(int bus, bool on);
 
     static QString socketPath();
 
@@ -77,4 +83,5 @@ private:
     QString lastError_;
     QVariantList inputDevices_;
     QVariantList outputDevices_;
+    bool denoiseAvailable_ = false;
 };

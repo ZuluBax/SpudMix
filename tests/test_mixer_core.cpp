@@ -110,6 +110,7 @@ void testStripsSumIntoBus() {
 void testGainRampsWithoutJump() {
     MixerCore m(1, 1);
     m.setRoute(0, 0, true);
+    m.busFx(0).limiter = false;  // this test uses a full-scale signal; we test the ramp, not the limiter
     Rig r(1, 1);
     r.fill(0, 1.0F);
     r.run(m);  // settle at unity
@@ -139,6 +140,41 @@ void testMuteStripAndBus() {
     r.run(m);
     r.run(m);
     CHECK(r.out[0].front() == 0.0F);
+}
+
+void testLimiterOnByDefaultCapsTheMix() {
+    MixerCore m(2, 1);
+    m.setRoute(0, 0, true);
+    m.setRoute(1, 0, true);
+    CHECK(m.busFx(0).limiter.load());
+    Rig r(2, 1);
+    r.fill(0, 0.8F);
+    r.fill(1, 0.8F);  // 1.6 summed: would clip badly
+    r.run(m);
+    r.run(m);
+    const float ceiling = spudmix::dbToLinear(spudmix::kLimiterCeilingDb);
+    for (float v : r.out[0]) CHECK(v <= ceiling + 1e-6F);
+    CHECK(r.last(0) > ceiling * 0.99F);
+}
+
+void testStripEffectsChangeTheSound() {
+    MixerCore m(1, 1);
+    m.setRoute(0, 0, true);
+    m.stripFx(0).eq.mid = -12.0F;  // EQ is pre-fader and must affect the bus
+    Rig r(1, 1);
+    float peak = 0.0F;
+    std::size_t t = 0;
+    for (int block = 0; block < 400; ++block) {  // let the filter settle
+        // Continuous tone across blocks (a repeated buffer would not be a pure tone).
+        for (std::size_t i = 0; i < Rig::kFrames; ++i, ++t) {
+            const float v = 0.25F * std::sin(2.0F * 3.14159265F * 1200.0F * static_cast<float>(t) / 48000.0F);
+            r.in[0][i] = v;
+            r.in[1][i] = v;
+        }
+        r.run(m);
+        if (block > 300) for (float v : r.out[0]) peak = std::max(peak, std::fabs(v));
+    }
+    CHECK(peak < 0.25F * 0.35F);  // about -12 dB at the mid frequency
 }
 
 void testSoloSilencesOtherStrips() {
@@ -259,6 +295,8 @@ int main() {
     testStripsSumIntoBus();
     testGainRampsWithoutJump();
     testMuteStripAndBus();
+    testLimiterOnByDefaultCapsTheMix();
+    testStripEffectsChangeTheSound();
     testSoloSilencesOtherStrips();
     testGettersReflectSetters();
     testGainClampedAt12dB();

@@ -152,3 +152,32 @@ class TestDevice:
         self.proc.terminate()
         self.proc.wait(timeout=5)
         time.sleep(0.5)
+
+
+def write_noise(path, secs=2.0, db=-20.0, seed=1):
+    """White noise at a given peak level (repeatable)."""
+    import random
+    rnd = random.Random(seed)
+    amp = 10 ** (db / 20)
+    with wave.open(path, "wb") as w:
+        w.setnchannels(2); w.setsampwidth(2); w.setframerate(RATE)
+        frames = bytearray()
+        for _ in range(int(RATE * secs)):
+            v = int(amp * 32767 * (rnd.random() * 2 - 1))
+            frames += struct.pack("<hh", v, v)
+        w.writeframes(bytes(frames))
+
+
+def rms(samples):
+    return math.sqrt(sum(x * x for x in samples) / max(len(samples), 1))
+
+
+def through(target_in, target_out, wav, work, name="through.wav", tail=0.3):
+    """Play wav into target_in while recording target_out; return left samples."""
+    path = os.path.join(work, name)
+    rec = start_record(target_out, path)
+    time.sleep(0.4)
+    play(target_in, wav).wait()
+    time.sleep(tail)
+    stop_record(rec)
+    return left_channel(path)

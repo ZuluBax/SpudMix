@@ -2,16 +2,15 @@
 
 ## Where we left off (2026-11-28)
 
-- **Stages 1–3 done** and pushed to GitHub. Full Potato layout (H1–H5, V1–V3, A1–A5,
-  B1–B3), devices chosen live from the GUI, unplug/replug recovery, 60 s
-  multi-device stability run with no new xruns.
+- **Stages 1–4 done** and pushed to GitHub.
+- Stage 4: per-strip denoiser (RNNoise, optional), gate, 3-band EQ, compressor,
+  delay and reverb; per-bus EQ and a limiter that is on by default. Worst case
+  (every effect on, all 8 strips): 8% of one CPU core, 0 xruns.
 - All tests pass, also under AddressSanitizer/UBSan (`scripts/asan-check.sh`).
-- **Known, not reproduced:** once, during a manual test, the engine reported exit code
-  143 (killed by SIGTERM without clean shutdown). 8 attempts to reproduce it (same
-  devices, same steps) all shut down cleanly. Watch for it.
+- **Known, not reproduced:** a one-off engine exit code 143 during Stage 3 testing (8 retries clean).
 - **Not yet done:** a person clicking through the GUI; a 1-hour multi-device run;
-  device and routing choices are lost when the engine restarts (profiles = Stage 6).
-- **Next action:** Stage 4 (effects).
+  settings are lost when the engine restarts (profiles = Stage 6).
+- **Next action:** Stage 5 (VBAN, macro buttons, MIDI, remote API, hotkeys).
 - **Decided:** MIT licence, public repo at github.com/ZuluBax/SpudMix (2026-11-28).
 
 ## Stages
@@ -55,10 +54,15 @@ Meters move in real time (✅). CPU use under 5% (✅ engine <1%, GUI ~1% of one
 7. ✅ 60 s silent stability run across 4 real devices: 0 new xruns
 8. ⬜ 1-hour stability run; choose clock master; bus modes (moved to backlog)
 
-### Stage 4 – Audio processing
-Own DSP in `src/effects/`: biquad EQ, compressor, gate, limiter, then denoiser
-(RNNoise) and reverb/delay. Each effect gets unit tests with known signals (for example,
-a 1 kHz tone through a 1 kHz notch filter must come out at least 30 dB quieter).
+### Stage 4 – Audio processing (done)
+1. ✅ DSP blocks (`src/effects/Dsp.hpp`): RBJ biquads, gate, compressor, limiter, delay, Freeverb
+2. ✅ Denoiser via RNNoise, loaded with dlopen (optional; reported in `capabilities`)
+3. ✅ Strip chain: denoise → gate → EQ → comp → delay → reverb (pre-fader)
+4. ✅ Bus chain: EQ → fader → limiter (on by default, -1 dBFS)
+5. ✅ Protocol: `eq`, `fx`, `limiter`; GUI FX panel
+6. ✅ Unit tests with known signals + `effects_test.py` on real audio
+7. ✅ Denormals flushed to zero in the RT thread; worst-case CPU 8% of one core
+8. ⬜ Potato extras moved to backlog: 6-band parametric bus EQ, shared FX send/return buses, LV2 inserts
 
 ### Stage 5 – Advanced features
 VBAN (after the licence check), macros, MIDI learn, remote API (off by default,

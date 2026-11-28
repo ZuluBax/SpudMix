@@ -3,7 +3,7 @@
 Status values: **planned** · **in development** · **implemented** · **tested**
 ("tested" means it has been verified on real hardware or a real PipeWire graph.)
 
-Last updated: 2026-11-28 (Stage 3 complete)
+Last updated: 2026-11-28 (Stage 4 complete)
 
 ## Audio foundation (Stage 1)
 
@@ -59,17 +59,20 @@ Last updated: 2026-11-28 (Stage 3 complete)
 
 ## Audio processing (Stage 4)
 
-| Feature | Potato | Status |
-|---------|--------|--------|
-| Strip EQ (bass/mid/treble, then parametric) | ✓ | planned |
-| Bus parametric EQ (6 bands) | ✓ | planned |
-| Compressor | ✓ | planned |
-| Noise gate | ✓ | planned |
-| Noise suppression (denoiser) | ✓ | planned (RNNoise candidate) |
-| Limiter | ✓ | planned |
-| Reverb / delay FX sends and returns | ✓ | planned |
-| Stereo effects / "Intellipan" | ✓ | planned |
-| Plugin inserts (LV2) | VST insert | planned |
+| Feature | Potato | Status | Notes |
+|---------|--------|--------|-------|
+| Strip EQ: bass / mid / treble (±12 dB) | ✓ | **tested** | 10 kHz tone cut by 10.8 dB at treble -12 |
+| Bus EQ: bass / mid / treble | ✓ (6-band parametric) | **tested** (unit) | Potato's 6-band parametric bus EQ: planned |
+| Compressor (0–10 knob) | ✓ | **tested** | 4:1 at -20 dB measured within 1.2 dB |
+| Noise gate (0–10 knob) | ✓ | **tested** | -60 dB hum gated to silence, -20 dB passes |
+| Noise suppression (denoiser) | ✓ | **tested** | RNNoise, loaded only if installed: -37.6 dB on steady noise |
+| Limiter on every bus (on by default, -1 dBFS) | ✓ | **tested** | Output can never exceed the ceiling; clips when switched off |
+| Reverb (0–10 knob) | ✓ (FX send) | **tested** | Freeverb per strip (insert, not a shared send/return bus) |
+| Delay / echo (0–10 knob) | ✓ (FX send) | **tested** | 300 ms, per strip (insert) |
+| FX panel in the GUI | n/a | **tested** (screenshot) | Sliders reflect engine state; FX button lights when in use |
+| Shared FX send/return buses, as in Potato | ✓ | planned | |
+| Stereo effects / "Intellipan" | ✓ | planned | |
+| Plugin inserts (LV2) | VST insert | planned | |
 
 ## Advanced (Stage 5)
 

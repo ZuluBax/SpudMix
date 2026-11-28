@@ -23,9 +23,15 @@ add_compile_options(-Wall -Wextra -Wpedantic -Wshadow -Wconversion -Wno-sign-con
 
 find_package(nlohmann_json 3.10 REQUIRED)
 
+# Effects (pure DSP; RNNoise is loaded at runtime with dlopen, so no link dependency).
+add_library(spudmix_effects STATIC src/effects/ChannelFx.cpp src/effects/Denoiser.cpp)
+target_include_directories(spudmix_effects PUBLIC src)
+target_link_libraries(spudmix_effects PUBLIC ${CMAKE_DL_LIBS})
+
 # Pure DSP/mixing core: no PipeWire, unit-testable.
 add_library(spudmix_core STATIC src/audio/MixerCore.cpp)
 target_include_directories(spudmix_core PUBLIC src)
+target_link_libraries(spudmix_core PUBLIC spudmix_effects)
 
 # Control protocol (pure, no sockets).
 add_library(spudmix_api STATIC src/api/CommandHandler.cpp)
@@ -58,6 +64,9 @@ if(BUILD_TESTING)
   add_executable(test_command_handler tests/test_command_handler.cpp)
   target_link_libraries(test_command_handler PRIVATE spudmix_api)
   add_test(NAME command_handler COMMAND test_command_handler)
+  add_executable(test_effects tests/test_effects.cpp)
+  target_link_libraries(test_effects PRIVATE spudmix_effects)
+  add_test(NAME effects COMMAND test_effects)
 endif()
 
 install(TARGETS spudmix-engine RUNTIME DESTINATION bin)
@@ -80,6 +89,7 @@ if(SPUDMIX_BUILD_GUI)
       src/gui/qml/LevelMeter.qml
       src/gui/qml/MixButton.qml
       src/gui/qml/DevicePicker.qml
+      src/gui/qml/FxPanel.qml
       src/gui/qml/Theme.qml)
   target_include_directories(spudmix PRIVATE src/gui)
   target_link_libraries(spudmix PRIVATE Qt6::Quick Qt6::QuickControls2 Qt6::Network)

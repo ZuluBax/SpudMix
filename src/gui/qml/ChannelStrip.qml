@@ -19,9 +19,37 @@ Rectangle {
     property string kind: "hardware"   // "hardware" (device picker) or "virtual" (fixed)
     property string device: ""
     property var deviceOptions: []
+    property var eq: ({ low: 0, mid: 0, high: 0 })
+    property var fx: ({})
+    property bool limiter: true
+    property bool denoiseAvailable: false
+    // FX button lights up when any effect is in use.
+    readonly property bool fxInUse: (eq.low ?? 0) !== 0 || (eq.mid ?? 0) !== 0 || (eq.high ?? 0) !== 0 ||
+                                    Object.values(fx).some(v => v > 0)
 
     signal gainMoved(real db)
     signal deviceChosen(string device)
+    signal eqMoved(string band, real db)
+    signal fxMoved(string effect, real amount)
+    signal limiterToggled(bool on)
+
+    Component.onCompleted: if (Window.window && Window.window.openFxFor === name) fxPanel.open()
+
+    FxPanel {
+        id: fxPanel
+        parent: Overlay.overlay
+        x: Math.round((parent.width - width) / 2)
+        y: Math.round((parent.height - height) / 2)
+        title: root.name
+        isBus: root.isBus
+        eq: root.eq
+        fx: root.fx
+        limiter: root.limiter
+        denoiseAvailable: root.denoiseAvailable
+        onEqMoved: (band, db) => root.eqMoved(band, db)
+        onFxMoved: (e, v) => root.fxMoved(e, v)
+        onLimiterToggled: on => root.limiterToggled(on)
+    }
     signal muteToggled(bool on)
     signal soloToggled(bool on)
     signal routeToggled(string bus, bool on)
@@ -162,8 +190,16 @@ Rectangle {
                 tip: qsTr("Mute %1").arg(root.name)
                 onColor: Theme.muteOn
                 checked: root.muted
-                implicitWidth: root.isBus ? 80 : 46
+                implicitWidth: root.isBus ? 46 : 32
                 onClicked: root.muteToggled(!checked)
+            }
+            MixButton {
+                text: "FX"
+                tip: qsTr("Effects for %1").arg(root.name)
+                onColor: Theme.accent
+                checked: root.fxInUse
+                implicitWidth: root.isBus ? 46 : 32
+                onClicked: fxPanel.open()
             }
             MixButton {
                 visible: !root.isBus
@@ -171,7 +207,7 @@ Rectangle {
                 tip: qsTr("Solo %1").arg(root.name)
                 onColor: Theme.soloOn
                 checked: root.soloed
-                implicitWidth: 46
+                implicitWidth: 32
                 onClicked: root.soloToggled(!checked)
             }
         }

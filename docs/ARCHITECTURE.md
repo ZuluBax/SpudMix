@@ -54,7 +54,7 @@ PipeWire-based desktops, with Bazzite as the first target.
 | `src/routing/` | `VirtualDevice` | 1 ✅ | Creates virtual inputs (Audio/Sink) and outputs (Audio/Source/Virtual) |
 | `src/routing/` | `LinkManager` | 1 ✅ | Named desired wires; re-created when devices reappear, torn down when replaced |
 | `src/routing/` | `EngineRouting` | 3 ✅ | `DeviceRouter` implementation: lists devices, wires H strips / A buses to chosen devices |
-| `src/effects/` | DSP | 4 | EQ (biquads), compressor, gate, denoiser (RNNoise), limiter, reverb/delay |
+| `src/effects/` | `Dsp.hpp`, `ChannelFx`, `Denoiser` | 4 ✅ | Biquad EQ, gate, compressor, limiter, delay, Freeverb; RNNoise denoiser via dlopen; strip and bus chains with atomic settings |
 | `src/network/` | VBAN | 5 | UDP audio streams in and out, VBAN-Text |
 | `src/midi/` | MIDI | 5 | MIDI controller mapping (ALSA sequencer or PipeWire MIDI) |
 | `src/macros/` | Macro buttons | 5 | Scriptable buttons that send control commands |

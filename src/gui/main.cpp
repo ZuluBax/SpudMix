@@ -19,11 +19,14 @@ int main(int argc, char* argv[]) {
     parser.addVersionOption();
     const QCommandLineOption screenshot("screenshot", "Save a PNG of the window after 2 s and exit.", "file");
     parser.addOption(screenshot);
+    const QCommandLineOption openFx("open-fx", "Open the effects panel of a strip/bus on start (QA).", "name");
+    parser.addOption(openFx);
     parser.process(app);
 
     QQmlApplicationEngine engine;
     QObject::connect(&engine, &QQmlApplicationEngine::objectCreationFailed, &app,
                      [] { QCoreApplication::exit(1); }, Qt::QueuedConnection);
+    engine.setInitialProperties({{"openFxFor", parser.value(openFx)}});
     engine.loadFromModule("SpudMix", "Main");
 
     if (parser.isSet(screenshot) && !engine.rootObjects().isEmpty()) {

@@ -167,6 +167,36 @@ void testSetDeviceRejections() {
     CHECK(f.router.calls.empty());  // nothing reached the routing layer
 }
 
+void testEffectsSettings() {
+    Fixture f;
+    json r = f.send(R"({"cmd":"set_strip","strip":"H1","eq":{"low":3,"high":-6},"fx":{"comp":4,"gate":2.5,"reverb":10}})");
+    CHECK(r["ok"] == true);
+    auto& fx = f.mixer.stripFx(0);
+    CHECK(fx.eq.low == 3.0F && fx.eq.mid == 0.0F && fx.eq.high == -6.0F);
+    CHECK(fx.comp == 4.0F && fx.gate == 2.5F && fx.reverb == 10.0F && fx.delay == 0.0F);
+    const json st = f.send(R"({"cmd":"get_state"})")["state"];
+    CHECK(st["strips"][0]["eq"]["high"] == -6.0);
+    CHECK(st["strips"][0]["fx"]["comp"] == 4.0);
+    CHECK(st["capabilities"]["denoise"].is_boolean());
+
+    CHECK(f.send(R"({"cmd":"set_bus","bus":"A1","eq":{"mid":-3},"limiter":false})")["ok"] == true);
+    CHECK(f.mixer.busFx(0).eq.mid == -3.0F);
+    CHECK(!f.mixer.busFx(0).limiter.load());
+    CHECK(f.send(R"({"cmd":"get_state"})")["state"]["buses"][0]["limiter"] == false);
+
+    // Validation: nothing applied on any error.
+    CHECK(f.send(R"({"cmd":"set_strip","strip":"H1","eq":{"low":13}})")["ok"] == false);
+    CHECK(f.send(R"({"cmd":"set_strip","strip":"H1","eq":{"bass":3}})")["ok"] == false);
+    CHECK(f.send(R"({"cmd":"set_strip","strip":"H1","fx":{"comp":11}})")["ok"] == false);
+    CHECK(f.send(R"({"cmd":"set_strip","strip":"H1","fx":{"comp":-1}})")["ok"] == false);
+    CHECK(f.send(R"({"cmd":"set_strip","strip":"H1","fx":{"flanger":1}})")["ok"] == false);
+    CHECK(f.send(R"({"cmd":"set_strip","strip":"H1","fx":"loud"})")["ok"] == false);
+    CHECK(f.send(R"({"cmd":"set_strip","strip":"H1","mute":true,"fx":{"gate":99}})")["ok"] == false);
+    CHECK(!f.mixer.stripMuted(0));
+    CHECK(f.send(R"({"cmd":"set_bus","bus":"A1","limiter":"yes"})")["ok"] == false);
+    CHECK(fx.comp == 4.0F && fx.eq.low == 3.0F);  // unchanged by the rejected requests
+}
+
 void testSubscribe() {
     Fixture f;
     auto r = f.handler.handle(R"({"cmd":"subscribe"})");
@@ -204,6 +234,7 @@ int main() {
     testListDevices();
     testSetDevice();
     testSetDeviceRejections();
+    testEffectsSettings();
     if (failures == 0) std::puts("All CommandHandler tests passed.");
     return failures == 0 ? 0 : 1;
 }

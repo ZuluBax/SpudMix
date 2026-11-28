@@ -26,6 +26,17 @@ MixerCore::MixerCore(std::size_t strips, std::size_t buses) : strips_(strips), b
     if (strips == 0 || strips > kMaxStrips || buses == 0 || buses > kMaxBuses) {
         throw std::invalid_argument("MixerCore: strip/bus count out of range");
     }
+    for (std::size_t s = 0; s < strips; ++s) stripFx_.push_back(std::make_unique<StripFx>());
+    for (std::size_t b = 0; b < buses; ++b) busFx_.push_back(std::make_unique<BusFx>());
+}
+
+StripFx& MixerCore::stripFx(std::size_t strip) {
+    checkStrip(strip);
+    return *stripFx_[strip];
+}
+BusFx& MixerCore::busFx(std::size_t bus) {
+    checkBus(bus);
+    return *busFx_[bus];
 }
 
 void MixerCore::checkStrip(std::size_t strip) const {
@@ -116,8 +127,8 @@ void raisePeak(std::atomic<float>& slot, float value) noexcept {
 }
 }  // namespace
 
-void MixerCore::process(const float* const* inputs, float* const* outputs,
-                        std::uint32_t frames) noexcept {
+void MixerCore::process(const float* const* inputs, float* const* outputs, std::uint32_t frames,
+                        float sampleRate) noexcept {
     if (frames == 0) return;
     const float invFrames = 1.0F / static_cast<float>(frames);
 
@@ -130,8 +141,8 @@ void MixerCore::process(const float* const* inputs, float* const* outputs,
         anySolo = anySolo || strip_[s].solo.load(std::memory_order_relaxed);
     }
 
-    // Strips: apply the fader (ramped across the block so gain changes and
-    // mutes never click) and add the result into every routed bus.
+    // Strips: effects (pre-fader), then the fader (ramped across the block so
+    // gain changes and mutes never click), then add into every routed bus.
     for (std::size_t s = 0; s < strips_; ++s) {
         Strip& st = strip_[s];
         const bool silenced = st.muted.load(std::memory_order_relaxed) ||
@@ -140,46 +151,75 @@ void MixerCore::process(const float* const* inputs, float* const* outputs,
         const float start = st.current;
         const float step = (target - start) * invFrames;
         st.current = target;
+        if (start == 0.0F && target == 0.0F) continue;  // fully muted: nothing to do
         const std::uint32_t routes = st.routes.load(std::memory_order_relaxed);
+        StripFx& fx = *stripFx_[s];
+        const bool fxOn = fx.active();
+        std::array<float, kChannels> peak{};
 
-        for (std::size_t ch = 0; ch < kChannels; ++ch) {
-            const float* in = inputs[s * kChannels + ch];
-            if (in == nullptr || (start == 0.0F && target == 0.0F)) continue;
-
-            float peak = 0.0F;
-            for (std::uint32_t i = 0; i < frames; ++i) {
-                peak = std::max(peak, std::fabs(in[i] * (start + step * static_cast<float>(i + 1))));
+        for (std::uint32_t off = 0; off < frames; off += kChunk) {
+            const std::uint32_t n = std::min(kChunk, frames - off);
+            std::array<const float*, kChannels> src{};
+            for (std::size_t ch = 0; ch < kChannels; ++ch) {
+                const float* in = inputs[s * kChannels + ch];
+                src[ch] = in != nullptr ? in + off : nullptr;
             }
-            raisePeak(st.peak[ch], peak);
-
-            for (std::size_t b = 0; b < buses_; ++b) {
-                float* out = outputs[b * kChannels + ch];
-                if ((routes & (1U << b)) == 0 || out == nullptr) continue;
-                for (std::uint32_t i = 0; i < frames; ++i) {
-                    out[i] += in[i] * (start + step * static_cast<float>(i + 1));
+            if (fxOn) {
+                // Unconnected input = silence, so reverb/delay tails still ring out.
+                for (std::size_t ch = 0; ch < kChannels; ++ch) {
+                    if (src[ch] != nullptr) std::memcpy(scratch_[ch].data(), src[ch], n * sizeof(float));
+                    else std::memset(scratch_[ch].data(), 0, n * sizeof(float));
+                }
+                fx.process(scratch_[0].data(), scratch_[1].data(), n, sampleRate);
+                src = {scratch_[0].data(), scratch_[1].data()};
+            }
+            for (std::size_t ch = 0; ch < kChannels; ++ch) {
+                const float* in = src[ch];
+                if (in == nullptr) continue;
+                for (std::uint32_t i = 0; i < n; ++i) {
+                    const float v = in[i] * (start + step * static_cast<float>(off + i + 1));
+                    peak[ch] = std::max(peak[ch], std::fabs(v));
+                }
+                for (std::size_t b = 0; b < buses_; ++b) {
+                    float* out = outputs[b * kChannels + ch];
+                    if ((routes & (1U << b)) == 0 || out == nullptr) continue;
+                    out += off;
+                    for (std::uint32_t i = 0; i < n; ++i) {
+                        out[i] += in[i] * (start + step * static_cast<float>(off + i + 1));
+                    }
                 }
             }
         }
+        for (std::size_t ch = 0; ch < kChannels; ++ch) raisePeak(st.peak[ch], peak[ch]);
     }
 
-    // Buses: apply the bus fader/mute and measure the final output level.
+    // Buses: EQ, bus fader/mute, then the safety limiter; then measure.
     for (std::size_t b = 0; b < buses_; ++b) {
         Bus& bus = bus_[b];
+        BusFx& fx = *busFx_[b];
+        float* l = outputs[b * kChannels];
+        float* r = outputs[b * kChannels + 1];
+        const bool stereo = l != nullptr && r != nullptr;
+        if (stereo && fx.eqActive()) fx.processEq(l, r, frames, sampleRate);
+
         const float target = bus.muted.load(std::memory_order_relaxed)
                                  ? 0.0F
                                  : bus.gain.load(std::memory_order_relaxed);
         const float start = bus.current;
         const float step = (target - start) * invFrames;
         bus.current = target;
-
         for (std::size_t ch = 0; ch < kChannels; ++ch) {
             float* out = outputs[b * kChannels + ch];
             if (out == nullptr) continue;
+            for (std::uint32_t i = 0; i < frames; ++i) out[i] *= start + step * static_cast<float>(i + 1);
+        }
+        if (stereo && fx.limiter.load(std::memory_order_relaxed)) fx.processLimiter(l, r, frames, sampleRate);
+
+        for (std::size_t ch = 0; ch < kChannels; ++ch) {
+            const float* out = outputs[b * kChannels + ch];
+            if (out == nullptr) continue;
             float peak = 0.0F;
-            for (std::uint32_t i = 0; i < frames; ++i) {
-                out[i] *= start + step * static_cast<float>(i + 1);
-                peak = std::max(peak, std::fabs(out[i]));
-            }
+            for (std::uint32_t i = 0; i < frames; ++i) peak = std::max(peak, std::fabs(out[i]));
             raisePeak(bus.peak[ch], peak);
         }
     }

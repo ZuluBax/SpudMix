@@ -16,7 +16,8 @@ the same commands.
 |---------|--------|
 | `{"cmd":"get_state"}` | Reply: `{"ok":true,"state":{...}}` |
 | `{"cmd":"set_strip","strip":"V1","gain_db":-6,"mute":false,"solo":true,"routes":{"A1":true,"B1":false}}` | Any subset of fields. `strip` is a name or a 0-based index |
-| `{"cmd":"set_bus","bus":"A1","gain_db":0,"mute":true}` | Any subset of fields |
+| `{"cmd":"set_strip","strip":"H1","eq":{"low":3,"mid":0,"high":-2},"fx":{"denoise":5,"gate":3,"comp":4,"delay":0,"reverb":2}}` | Effects. EQ bands are -12 to +12 dB; effects are 0 (off) to 10 |
+| `{"cmd":"set_bus","bus":"A1","gain_db":0,"mute":true,"eq":{"mid":-3},"limiter":true}` | Any subset of fields |
 | `{"cmd":"subscribe","meters":true}` | Start (or `false` to stop) receiving meter events |
 | `{"cmd":"list_devices"}` | Reply: `{"ok":true,"devices":{"inputs":[{"name","description"}],"outputs":[...]}}` |
 | `{"cmd":"set_device","strip":"H1","device":"alsa_input..."}` | Connect a hardware strip to an input device (`""` = none) |
@@ -24,6 +25,7 @@ the same commands.
 
 - `gain_db` must be a number from **-60 to +12**. Booleans must be real `true`/`false`.
 - **All fields are checked before anything is applied.** One bad field means nothing changes.
+- `fx.denoise` is refused when `state.capabilities.denoise` is false (RNNoise not installed).
 - `set_device` only works on hardware channels (H1–H5, A1–A5). The device must exist and be
   the right kind (input or output). SpudMix's own devices (`spudmix_*`) are refused,
   because routing SpudMix into itself would create a feedback loop.

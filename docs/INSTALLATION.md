@@ -11,7 +11,7 @@ A distrobox is a container that shares your home folder and your audio.
 ```bash
 distrobox create --name spudmix-dev --image registry.fedoraproject.org/fedora-toolbox:45 \
   --additional-packages "cmake ninja-build gcc-c++ pipewire-devel pipewire-utils pkgconf-pkg-config git \
-  qt6-qtbase-devel qt6-qtdeclarative-devel json-devel"
+  qt6-qtbase-devel qt6-qtdeclarative-devel json-devel rnnoise-devel"
 ```
 
 To remove it later: `distrobox rm spudmix-dev`.
@@ -44,6 +44,17 @@ The mixer window (`spudmix`) uses the container's Qt 6, so run it through the co
 
 **Safety:** start with your system volume low the first time you use `--a1`.
 
+### Optional: the denoiser
+
+The denoiser uses the RNNoise library, which SpudMix loads only if it's installed.
+On Bazzite, the host does not include it. You have two choices:
+
+- run the engine inside the container, where `rnnoise-devel` is installed:
+  `distrobox enter spudmix-dev -- ~/.cache/spudmix-build/spudmix-engine`
+- or add it to the host with `rpm-ostree install rnnoise` (needs a reboot).
+
+Without it, everything else works, and the Denoise slider is shown as unavailable.
+
 ## 4. End-to-end audio test
 
 ```bash
@@ -56,5 +67,6 @@ through your speakers. Also:
 ```bash
 python3 -I tests/integration/control_test.py   # control socket + audio follows commands
 python3 -I tests/integration/routing_test.py   # 8x8 routing, device switching, replug (uses temporary test devices)
+python3 -I tests/integration/effects_test.py   # EQ, limiter, gate, reverb, denoiser on real audio
 ./scripts/asan-check.sh                        # all tests with AddressSanitizer (needs libasan in the container)
 ```

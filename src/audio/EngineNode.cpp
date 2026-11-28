@@ -3,6 +3,10 @@
 #include <cstdio>
 #include <stdexcept>
 
+#if defined(__SSE__)
+#include <xmmintrin.h>
+#endif
+
 namespace spudmix {
 
 const pw_filter_events EngineNode::kEvents = {
@@ -81,6 +85,13 @@ EngineNode::~EngineNode() {
 void EngineNode::onProcess(void* data, spa_io_position* position) {
     auto* self = static_cast<EngineNode*>(data);
     const auto frames = static_cast<std::uint32_t>(position->clock.duration);
+    // clock.rate is a fraction 1/denom, so denom is the sample rate (e.g. 48000).
+    const float rate = position->clock.rate.denom > 0 ? static_cast<float>(position->clock.rate.denom) : 48000.0F;
+#if defined(__SSE__)
+    // Tiny "denormal" numbers in reverb/filter tails can be 100x slower to
+    // compute and cause dropouts. Flush them to zero on this RT thread.
+    _mm_setcsr(_mm_getcsr() | 0x8040);  // FTZ | DAZ
+#endif
 
     for (std::size_t i = 0; i < self->inPorts_.size(); ++i) {
         self->inBuf_[i] = static_cast<const float*>(pw_filter_get_dsp_buffer(self->inPorts_[i], frames));
@@ -90,7 +101,7 @@ void EngineNode::onProcess(void* data, spa_io_position* position) {
         if (buf == nullptr && frames <= kScratchFrames) buf = self->scratch_[i].data();
         self->outBuf_[i] = buf;
     }
-    self->mixer_.process(self->inBuf_.data(), self->outBuf_.data(), frames);
+    self->mixer_.process(self->inBuf_.data(), self->outBuf_.data(), frames, rate);
 }
 
 void EngineNode::onStateChanged(void* data, pw_filter_state /*oldState*/, pw_filter_state state,

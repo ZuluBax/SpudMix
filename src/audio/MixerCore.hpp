@@ -6,8 +6,12 @@
 // locks or makes system calls, because any of those can cause an audio dropout.
 #pragma once
 
+#include "effects/ChannelFx.hpp"
+
 #include <array>
 #include <atomic>
+#include <memory>
+#include <vector>
 #include <cstddef>
 #include <cstdint>
 
@@ -54,7 +58,13 @@ public:
     // inputs:  stripCount()*kChannels pointers, ordered strip0 L, strip0 R, strip1 L...
     //          A null pointer means "nothing connected" and is treated as silence.
     // outputs: busCount()*kChannels pointers in the same order. Null outputs are skipped.
-    void process(const float* const* inputs, float* const* outputs, std::uint32_t frames) noexcept;
+    // sampleRate drives the effects (filters, time constants).
+    void process(const float* const* inputs, float* const* outputs, std::uint32_t frames,
+                 float sampleRate = 48000.0F) noexcept;
+
+    // Effect settings (atomics: safe to change from the control thread).
+    StripFx& stripFx(std::size_t strip);
+    BusFx& busFx(std::size_t bus);
 
 private:
     struct Strip {
@@ -79,6 +89,14 @@ private:
     std::size_t buses_;
     std::array<Strip, kMaxStrips> strip_{};
     std::array<Bus, kMaxBuses> bus_{};
+    // Effects hold large delay/reverb buffers, so they live on the heap and
+    // are created once, in the constructor (never in the RT thread).
+    std::vector<std::unique_ptr<StripFx>> stripFx_;
+    std::vector<std::unique_ptr<BusFx>> busFx_;
+    // Effects process in place, so each strip's audio is copied here first
+    // (PipeWire's input buffers are read-only). Long blocks are split.
+    static constexpr std::uint32_t kChunk = 1024;
+    std::array<std::array<float, kChunk>, kChannels> scratch_{};
 };
 
 }  // namespace spudmix

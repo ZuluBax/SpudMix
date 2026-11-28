@@ -31,7 +31,7 @@ mixer that doesn't run on Linux.
 | 1 | Audio engine: PipeWire connection, virtual devices, routing | ✅ Done |
 | 2 | Mixer window: faders, meters, mute/solo, routing buttons | ✅ Done |
 | 3 | Full layout: 8 inputs, 8 buses (A1–A5, B1–B3), pick devices live | ✅ Done |
-| 4 | Effects: EQ, compressor, gate, noise suppression, limiter, reverb | Planned |
+| 4 | Effects: EQ, compressor, gate, noise suppression, limiter, reverb, delay | ✅ Done |
 | 5 | VBAN network audio, macro buttons, MIDI, remote API, hotkeys | Planned |
 | 6 | Profiles, autostart, device recovery, installer | Planned |
 
@@ -46,6 +46,9 @@ Every target feature and its status: [docs/FEATURE_CHECKLIST.md](docs/FEATURE_CH
 - Send any input to any combination of buses, each with its own fader, mute and solo.
 - A mixer window with device pickers, faders, live meters and routing buttons.
 - Devices that are unplugged and plugged back in are reconnected automatically.
+- **Effects** per input: noise suppression (RNNoise), noise gate, 3-band EQ, compressor,
+  echo and reverb. Per bus: EQ and a **limiter that is on by default**, so nothing can
+  get dangerously loud.
 - If the engine stops or crashes, its devices are removed. Your normal default speakers and mic are never changed.
 
 ## How it works
@@ -65,6 +68,7 @@ mixer window ◄─────────── private control socket ──�
 ## Building from source
 
 Requirements: Linux with **PipeWire 1.0+**, CMake, a C++20 compiler, Qt 6.5+ and nlohmann/json.
+Optional: RNNoise for the denoiser.
 On Bazzite and other immutable systems, use a distrobox. See
 [docs/INSTALLATION.md](docs/INSTALLATION.md).
 
@@ -80,6 +84,7 @@ Tests:
 ./tests/integration/passthrough_test.sh             # real audio through SpudMix (silent on speakers)
 python3 -I tests/integration/control_test.py        # control commands really change the audio
 python3 -I tests/integration/routing_test.py        # 8x8 routing, device switching, replug
+python3 -I tests/integration/effects_test.py        # effects change the real audio as intended
 ./scripts/asan-check.sh                             # all tests with memory-error detection
 ```
 
