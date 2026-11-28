@@ -1,0 +1,50 @@
+cmake_minimum_required(VERSION 3.25)
+project(SpudMix VERSION 0.1.0 LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+
+if(NOT CMAKE_BUILD_TYPE)
+  set(CMAKE_BUILD_TYPE RelWithDebInfo)
+endif()
+
+# The source tree lives in a Google Drive-synced folder. Building inside it
+# would sync megabytes of build output to the cloud, so refuse in-source builds.
+if(CMAKE_SOURCE_DIR STREQUAL CMAKE_BINARY_DIR)
+  message(FATAL_ERROR "Build out of tree, e.g. scripts/build.sh (uses ~/.cache/spudmix-build)")
+endif()
+
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(PIPEWIRE REQUIRED IMPORTED_TARGET libpipewire-0.3>=1.0)
+
+add_compile_options(-Wall -Wextra -Wpedantic -Wshadow -Wconversion -Wno-sign-conversion)
+
+# Pure DSP/mixing core: no PipeWire, unit-testable.
+add_library(spudmix_core STATIC src/audio/MixerCore.cpp)
+target_include_directories(spudmix_core PUBLIC src)
+
+# PipeWire integration.
+add_library(spudmix_pw STATIC
+  src/audio/EngineNode.cpp
+  src/devices/GraphRegistry.cpp
+  src/routing/LinkManager.cpp
+  src/routing/VirtualDevice.cpp)
+target_link_libraries(spudmix_pw PUBLIC spudmix_core PkgConfig::PIPEWIRE)
+# PipeWire's C headers trigger some C++-only warnings that are not ours to fix.
+target_compile_options(spudmix_pw PRIVATE -Wno-pedantic -Wno-missing-field-initializers)
+
+add_executable(spudmix-engine src/main.cpp)
+target_link_libraries(spudmix-engine PRIVATE spudmix_pw)
+target_compile_options(spudmix-engine PRIVATE -Wno-pedantic -Wno-missing-field-initializers)
+
+include(CTest)
+if(BUILD_TESTING)
+  add_executable(test_mixer_core tests/test_mixer_core.cpp)
+  target_link_libraries(test_mixer_core PRIVATE spudmix_pw)
+  target_compile_options(test_mixer_core PRIVATE -Wno-pedantic)
+  add_test(NAME mixer_core COMMAND test_mixer_core)
+endif()
+
+install(TARGETS spudmix-engine RUNTIME DESTINATION bin)

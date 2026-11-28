@@ -1,0 +1,75 @@
+// MixerCore: the real-time mixing maths, with no PipeWire dependency.
+//
+// Kept free of PipeWire so it can be unit-tested on its own and reused by any
+// audio backend. The control thread writes parameters through atomics; the
+// real-time (RT) thread reads them in process(). process() never allocates,
+// locks or makes system calls, because any of those can cause an audio dropout.
+#pragma once
+
+#include <array>
+#include <atomic>
+#include <cstddef>
+#include <cstdint>
+
+namespace spudmix {
+
+inline constexpr std::size_t kChannels = 2;    // every strip and bus is stereo
+inline constexpr std::size_t kMaxStrips = 16;  // VoiceMeeter Potato uses 8
+inline constexpr std::size_t kMaxBuses = 16;   // routes are stored as a bitmask
+inline constexpr float kMinDb = -96.0F;        // at or below this counts as silence
+
+static_assert(std::atomic<float>::is_always_lock_free, "RT code needs lock-free float atomics");
+
+float dbToLinear(float db) noexcept;
+float linearToDb(float linear) noexcept;  // returns kMinDb for silence
+
+class MixerCore {
+public:
+    MixerCore(std::size_t strips, std::size_t buses);  // throws std::invalid_argument
+
+    [[nodiscard]] std::size_t stripCount() const noexcept { return strips_; }
+    [[nodiscard]] std::size_t busCount() const noexcept { return buses_; }
+
+    // ---- Control thread (any non-RT thread) ----
+    void setStripGainDb(std::size_t strip, float db);
+    void setStripMute(std::size_t strip, bool muted);
+    void setRoute(std::size_t strip, std::size_t bus, bool enabled);
+    [[nodiscard]] bool route(std::size_t strip, std::size_t bus) const;
+    void setBusGainDb(std::size_t bus, float db);
+    void setBusMute(std::size_t bus, bool muted);
+
+    // Peak level (linear, post-fader) since the previous call, then resets it.
+    float takeStripPeak(std::size_t strip, std::size_t channel);
+    float takeBusPeak(std::size_t bus, std::size_t channel);
+
+    // ---- RT thread ----
+    // inputs:  stripCount()*kChannels pointers, ordered strip0 L, strip0 R, strip1 L...
+    //          A null pointer means "nothing connected" and is treated as silence.
+    // outputs: busCount()*kChannels pointers in the same order. Null outputs are skipped.
+    void process(const float* const* inputs, float* const* outputs, std::uint32_t frames) noexcept;
+
+private:
+    struct Strip {
+        std::atomic<float> gain{1.0F};
+        std::atomic<bool> muted{false};
+        std::atomic<std::uint32_t> routes{0};
+        std::array<std::atomic<float>, kChannels> peak{};
+        float current = 1.0F;  // RT-only: gain actually applied at the end of the last block
+    };
+    struct Bus {
+        std::atomic<float> gain{1.0F};
+        std::atomic<bool> muted{false};
+        std::array<std::atomic<float>, kChannels> peak{};
+        float current = 1.0F;
+    };
+
+    void checkStrip(std::size_t strip) const;
+    void checkBus(std::size_t bus) const;
+
+    std::size_t strips_;
+    std::size_t buses_;
+    std::array<Strip, kMaxStrips> strip_{};
+    std::array<Bus, kMaxBuses> bus_{};
+};
+
+}  // namespace spudmix

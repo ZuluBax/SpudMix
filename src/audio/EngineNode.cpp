@@ -1,0 +1,102 @@
+#include "audio/EngineNode.hpp"
+
+#include <cstdio>
+#include <stdexcept>
+
+namespace spudmix {
+
+const pw_filter_events EngineNode::kEvents = {
+    .version = PW_VERSION_FILTER_EVENTS,
+    .destroy = nullptr,
+    .state_changed = &EngineNode::onStateChanged,
+    .io_changed = nullptr,
+    .param_changed = nullptr,
+    .add_buffer = nullptr,
+    .remove_buffer = nullptr,
+    .process = &EngineNode::onProcess,
+    .drained = nullptr,
+    .command = nullptr,
+};
+
+namespace {
+void* addPort(pw_filter* filter, pw_direction direction, const std::string& name,
+              const char* channel) {
+    pw_properties* props = pw_properties_new(PW_KEY_FORMAT_DSP, "32 bit float mono audio",
+                                             PW_KEY_PORT_NAME, name.c_str(),
+                                             PW_KEY_AUDIO_CHANNEL, channel, nullptr);
+    // port_data_size must be non-zero: the returned pointer is our port handle.
+    void* port = pw_filter_add_port(filter, direction, PW_FILTER_PORT_FLAG_MAP_BUFFERS,
+                                    sizeof(int), props, nullptr, 0);
+    if (port == nullptr) throw std::runtime_error("could not add engine port " + name);
+    return port;
+}
+}  // namespace
+
+EngineNode::EngineNode(pw_core* core, MixerCore& mixer, const std::vector<std::string>& stripNames,
+                       const std::vector<std::string>& busNames)
+    : mixer_(mixer) {
+    if (stripNames.size() != mixer.stripCount() || busNames.size() != mixer.busCount()) {
+        throw std::invalid_argument("EngineNode: names do not match mixer size");
+    }
+
+    filter_ = pw_filter_new(core, "SpudMix Engine",
+                            pw_properties_new(PW_KEY_MEDIA_TYPE, "Audio",
+                                              PW_KEY_MEDIA_CATEGORY, "Filter",
+                                              PW_KEY_MEDIA_ROLE, "DSP",
+                                              PW_KEY_NODE_NAME, kNodeName,
+                                              PW_KEY_NODE_DESCRIPTION, "SpudMix Engine",
+                                              // Keep mixing even if nothing is linked yet,
+                                              // so meters and buses never stall.
+                                              PW_KEY_NODE_ALWAYS_PROCESS, "true",
+                                              nullptr));
+    if (filter_ == nullptr) throw std::runtime_error("could not create SpudMix engine filter");
+    pw_filter_add_listener(filter_, &listener_, &kEvents, this);
+
+    for (const std::string& strip : stripNames) {
+        inPorts_.push_back(addPort(filter_, PW_DIRECTION_INPUT, strip + "_in_FL", "FL"));
+        inPorts_.push_back(addPort(filter_, PW_DIRECTION_INPUT, strip + "_in_FR", "FR"));
+    }
+    for (const std::string& bus : busNames) {
+        outPorts_.push_back(addPort(filter_, PW_DIRECTION_OUTPUT, bus + "_out_FL", "FL"));
+        outPorts_.push_back(addPort(filter_, PW_DIRECTION_OUTPUT, bus + "_out_FR", "FR"));
+    }
+
+    if (pw_filter_connect(filter_, PW_FILTER_FLAG_RT_PROCESS, nullptr, 0) < 0) {
+        pw_filter_destroy(filter_);
+        filter_ = nullptr;
+        throw std::runtime_error("could not connect SpudMix engine filter");
+    }
+}
+
+EngineNode::~EngineNode() {
+    if (filter_ != nullptr) {
+        spa_hook_remove(&listener_);
+        pw_filter_destroy(filter_);
+    }
+}
+
+// Runs on PipeWire's real-time thread. Only RT-safe calls allowed here.
+void EngineNode::onProcess(void* data, spa_io_position* position) {
+    auto* self = static_cast<EngineNode*>(data);
+    const auto frames = static_cast<std::uint32_t>(position->clock.duration);
+
+    for (std::size_t i = 0; i < self->inPorts_.size(); ++i) {
+        self->inBuf_[i] = static_cast<const float*>(pw_filter_get_dsp_buffer(self->inPorts_[i], frames));
+    }
+    for (std::size_t i = 0; i < self->outPorts_.size(); ++i) {
+        self->outBuf_[i] = static_cast<float*>(pw_filter_get_dsp_buffer(self->outPorts_[i], frames));
+    }
+    self->mixer_.process(self->inBuf_.data(), self->outBuf_.data(), frames);
+}
+
+void EngineNode::onStateChanged(void* data, pw_filter_state /*oldState*/, pw_filter_state state,
+                                const char* error) {
+    auto* self = static_cast<EngineNode*>(data);
+    self->state_ = state;
+    if (state == PW_FILTER_STATE_ERROR) {
+        self->error_ = error != nullptr ? error : "unknown error";
+        std::fprintf(stderr, "spudmix: engine error: %s\n", self->error_.c_str());
+    }
+}
+
+}  // namespace spudmix
