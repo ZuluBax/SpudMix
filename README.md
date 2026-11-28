@@ -13,6 +13,8 @@ mixer that doesn't run on Linux.
 > endorsed by VB-Audio**. "VoiceMeeter" is a trademark of VB-Audio Software, and
 > is used here only to describe the feature set we are aiming for.
 
+![SpudMix mixer window: 8 input strips and 8 buses with faders, meters and routing buttons](docs/images/mixer.png)
+
 ## Who is it for?
 
 - **Streamers:** send game audio and mic to OBS, but keep music off the stream.
@@ -27,8 +29,8 @@ mixer that doesn't run on Linux.
 | Stage | What | Status |
 |-------|------|--------|
 | 1 | Audio engine: PipeWire connection, virtual devices, routing | ✅ Done |
-| 2 | Mixer window: faders, meters, mute/solo, routing buttons | 🟡 First version working |
-| 3 | Full layout: 8 inputs, 8 buses (A1–A5, B1–B3) | Planned |
+| 2 | Mixer window: faders, meters, mute/solo, routing buttons | ✅ Done |
+| 3 | Full layout: 8 inputs, 8 buses (A1–A5, B1–B3), pick devices live | ✅ Done |
 | 4 | Effects: EQ, compressor, gate, noise suppression, limiter, reverb | Planned |
 | 5 | VBAN network audio, macro buttons, MIDI, remote API, hotkeys | Planned |
 | 6 | Profiles, autostart, device recovery, installer | Planned |
@@ -37,10 +39,13 @@ Every target feature and its status: [docs/FEATURE_CHECKLIST.md](docs/FEATURE_CH
 
 ### What works today
 
-- Creates **SpudMix V1**, a virtual input you can pick as an output in any app.
-- Creates **SpudMix B1**, a virtual microphone for Discord, OBS and similar apps.
-- Mixes V1 and a hardware mic, and routes them to B1 and/or your speakers.
-- A mixer window with faders, live meters, mute, solo and routing.
+- **8 inputs:** 5 hardware (pick any mic or line-in) and 3 virtual (**SpudMix V1–V3**,
+  which you can select as the output in any app).
+- **8 buses:** 5 hardware outputs (A1–A5: speakers, headsets, HDMI...) and 3 virtual
+  microphones (**SpudMix B1–B3**) for Discord, OBS and similar apps.
+- Send any input to any combination of buses, each with its own fader, mute and solo.
+- A mixer window with device pickers, faders, live meters and routing buttons.
+- Devices that are unplugged and plugged back in are reconnected automatically.
 - If the engine stops or crashes, its devices are removed. Your normal default speakers and mic are never changed.
 
 ## How it works
@@ -74,6 +79,7 @@ Tests:
 ```bash
 ./tests/integration/passthrough_test.sh             # real audio through SpudMix (silent on speakers)
 python3 -I tests/integration/control_test.py        # control commands really change the audio
+python3 -I tests/integration/routing_test.py        # 8x8 routing, device switching, replug
 ./scripts/asan-check.sh                             # all tests with memory-error detection
 ```
 

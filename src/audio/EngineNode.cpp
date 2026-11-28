@@ -61,6 +61,8 @@ EngineNode::EngineNode(pw_core* core, MixerCore& mixer, const std::vector<std::s
         outPorts_.push_back(addPort(filter_, PW_DIRECTION_OUTPUT, bus + "_out_FR", "FR"));
     }
 
+    scratch_.assign(outPorts_.size(), std::vector<float>(kScratchFrames, 0.0F));
+
     if (pw_filter_connect(filter_, PW_FILTER_FLAG_RT_PROCESS, nullptr, 0) < 0) {
         pw_filter_destroy(filter_);
         filter_ = nullptr;
@@ -84,7 +86,9 @@ void EngineNode::onProcess(void* data, spa_io_position* position) {
         self->inBuf_[i] = static_cast<const float*>(pw_filter_get_dsp_buffer(self->inPorts_[i], frames));
     }
     for (std::size_t i = 0; i < self->outPorts_.size(); ++i) {
-        self->outBuf_[i] = static_cast<float*>(pw_filter_get_dsp_buffer(self->outPorts_[i], frames));
+        auto* buf = static_cast<float*>(pw_filter_get_dsp_buffer(self->outPorts_[i], frames));
+        if (buf == nullptr && frames <= kScratchFrames) buf = self->scratch_[i].data();
+        self->outBuf_[i] = buf;
     }
     self->mixer_.process(self->inBuf_.data(), self->outBuf_.data(), frames);
 }

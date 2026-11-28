@@ -36,6 +36,7 @@ add_library(spudmix_pw STATIC
   src/audio/EngineNode.cpp
   src/devices/GraphRegistry.cpp
   src/routing/LinkManager.cpp
+  src/routing/EngineRouting.cpp
   src/routing/VirtualDevice.cpp)
 target_link_libraries(spudmix_pw PUBLIC spudmix_core PkgConfig::PIPEWIRE)
 # PipeWire's C headers trigger some C++-only warnings that are not ours to fix.
@@ -78,6 +79,7 @@ if(SPUDMIX_BUILD_GUI)
       src/gui/qml/ChannelStrip.qml
       src/gui/qml/LevelMeter.qml
       src/gui/qml/MixButton.qml
+      src/gui/qml/DevicePicker.qml
       src/gui/qml/Theme.qml)
   target_include_directories(spudmix PRIVATE src/gui)
   target_link_libraries(spudmix PRIVATE Qt6::Quick Qt6::QuickControls2 Qt6::Network)

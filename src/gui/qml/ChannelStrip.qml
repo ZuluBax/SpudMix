@@ -16,14 +16,18 @@ Rectangle {
     property var routes: ({})        // {"A1": true, "B1": false}
     property var busNames: []
     property var levels: [-96, -96]
+    property string kind: "hardware"   // "hardware" (device picker) or "virtual" (fixed)
+    property string device: ""
+    property var deviceOptions: []
 
     signal gainMoved(real db)
+    signal deviceChosen(string device)
     signal muteToggled(bool on)
     signal soloToggled(bool on)
     signal routeToggled(string bus, bool on)
 
     width: Theme.stripWidth
-    implicitHeight: 440
+    implicitHeight: 460
     radius: Theme.radius
     color: Theme.panel
     border.color: Theme.panelBorder
@@ -47,6 +51,26 @@ Rectangle {
             Layout.alignment: Qt.AlignHCenter
         }
 
+        DevicePicker {
+            visible: root.kind === "hardware"
+            Layout.fillWidth: true
+            channelName: root.name
+            devices: root.deviceOptions
+            current: root.device
+            onChosen: d => root.deviceChosen(d)
+        }
+        Text {
+            visible: root.kind === "virtual"
+            text: "SpudMix " + root.name
+            color: Theme.textDim
+            font.pixelSize: 11
+            elide: Text.ElideRight
+            horizontalAlignment: Text.AlignHCenter
+            verticalAlignment: Text.AlignVCenter
+            Layout.fillWidth: true
+            Layout.preferredHeight: 28
+        }
+
         // Routing buttons: where this strip is sent (inputs only).
         Flow {
             visible: !root.isBus
@@ -54,6 +78,7 @@ Rectangle {
             Layout.preferredHeight: childrenRect.height
             spacing: 4
             Repeater {
+                // 8 buses -> 3 compact rows of buttons
                 model: root.busNames
                 MixButton {
                     required property string modelData

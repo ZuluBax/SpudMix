@@ -6,6 +6,7 @@
 #pragma once
 
 #include "audio/MixerCore.hpp"
+#include "routing/DeviceRouter.hpp"
 
 #include <nlohmann/json.hpp>
 
@@ -19,6 +20,14 @@ namespace spudmix {
 inline constexpr float kFaderMinDb = -60.0F;  // VoiceMeeter fader range
 inline constexpr float kFaderMaxDb = 12.0F;
 
+enum class ChannelKind { Hardware, Virtual };
+
+struct Channel {
+    std::string name;    // "H1", "V1", "A1", "B1"...
+    ChannelKind kind;
+    std::string device;  // hardware: chosen node name ("" = none); virtual: our own node
+};
+
 struct CommandResult {
     nlohmann::json reply;                  // always sent back to the caller
     bool stateChanged = false;             // broadcast new state to every client
@@ -27,24 +36,36 @@ struct CommandResult {
 
 class CommandHandler {
 public:
-    CommandHandler(MixerCore& mixer, std::vector<std::string> stripNames,
-                   std::vector<std::string> busNames);
+    // router may be null (then set_device/list_devices report an error).
+    CommandHandler(MixerCore& mixer, std::vector<Channel> strips, std::vector<Channel> buses,
+                   DeviceRouter* router = nullptr);
 
     [[nodiscard]] CommandResult handle(std::string_view line);
     [[nodiscard]] nlohmann::json state() const;
     // Peak levels in dB since the last call; resets the mixer's peak meters.
     [[nodiscard]] nlohmann::json takeMeters();
+    [[nodiscard]] nlohmann::json devicesJson() const;
+    // Set after construction because routing needs PipeWire objects that are
+    // created after the control socket (which doubles as the instance lock).
+    void setRouter(DeviceRouter* router) { router_ = router; }
+
+    // Trusted startup path (command line, profiles): no "device exists" check,
+    // because the device may be plugged in later. Still refuses our own nodes.
+    void assignStripDevice(std::size_t strip, const std::string& device);
+    void assignBusDevice(std::size_t bus, const std::string& device);
 
 private:
     CommandResult setStrip(const nlohmann::json& request);
     CommandResult setBus(const nlohmann::json& request);
+    CommandResult setDevice(const nlohmann::json& request);
     // Accepts a name ("V1") or a 0-based index. Throws std::invalid_argument.
-    std::size_t resolve(const nlohmann::json& ref, const std::vector<std::string>& names,
+    std::size_t resolve(const nlohmann::json& ref, const std::vector<Channel>& channels,
                         const char* what) const;
 
     MixerCore& mixer_;
-    std::vector<std::string> strips_;
-    std::vector<std::string> buses_;
+    std::vector<Channel> strips_;
+    std::vector<Channel> buses_;
+    DeviceRouter* router_;
 };
 
 }  // namespace spudmix

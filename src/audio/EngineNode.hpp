@@ -49,6 +49,10 @@ private:
     std::vector<void*> outPorts_;
     std::array<const float*, kMaxStrips * kChannels> inBuf_{};
     std::array<float*, kMaxBuses * kChannels> outBuf_{};
+    // Used when a bus port has no buffer (nothing attached), so the bus is
+    // still mixed and its meter still works. Sized for PipeWire's largest quantum.
+    static constexpr std::uint32_t kScratchFrames = 8192;
+    std::vector<std::vector<float>> scratch_;
 };
 
 }  // namespace spudmix

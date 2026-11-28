@@ -19,7 +19,7 @@ QtObject {
     readonly property color meterHigh: "#d9443a"
     readonly property color meterBack: "#111317"
 
-    readonly property int stripWidth: 128
+    readonly property int stripWidth: 132
     readonly property int radius: 6
     readonly property int faderMinDb: -60
     readonly property int faderMaxDb: 12

@@ -1,5 +1,6 @@
 #include "api/CommandHandler.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <stdexcept>
 
@@ -24,6 +25,16 @@ bool requireBool(const json& value, const char* key) {
     return value.get<bool>();
 }
 
+const char* kindName(ChannelKind kind) { return kind == ChannelKind::Hardware ? "hardware" : "virtual"; }
+
+bool isOwnNode(const std::string& device) { return device.rfind(kOwnNodePrefix, 0) == 0; }
+
+json deviceArray(const std::vector<DeviceInfo>& devices) {
+    json out = json::array();
+    for (const DeviceInfo& d : devices) out.push_back({{"name", d.name}, {"description", d.description}});
+    return out;
+}
+
 json error(const json& request, const std::string& message) {
     json reply = {{"ok", false}, {"error", message}};
     if (request.is_object() && request.contains("id")) reply["id"] = request["id"];
@@ -31,20 +42,20 @@ json error(const json& request, const std::string& message) {
 }
 }  // namespace
 
-CommandHandler::CommandHandler(MixerCore& mixer, std::vector<std::string> stripNames,
-                               std::vector<std::string> busNames)
-    : mixer_(mixer), strips_(std::move(stripNames)), buses_(std::move(busNames)) {
+CommandHandler::CommandHandler(MixerCore& mixer, std::vector<Channel> strips,
+                               std::vector<Channel> buses, DeviceRouter* router)
+    : mixer_(mixer), strips_(std::move(strips)), buses_(std::move(buses)), router_(router) {
     if (strips_.size() != mixer.stripCount() || buses_.size() != mixer.busCount()) {
         throw std::invalid_argument("CommandHandler: names do not match mixer size");
     }
 }
 
-std::size_t CommandHandler::resolve(const json& ref, const std::vector<std::string>& names,
+std::size_t CommandHandler::resolve(const json& ref, const std::vector<Channel>& names,
                                     const char* what) const {
     if (ref.is_string()) {
         const auto name = ref.get<std::string>();
         for (std::size_t i = 0; i < names.size(); ++i) {
-            if (names[i] == name) return i;
+            if (names[i].name == name) return i;
         }
         throw std::invalid_argument(std::string("unknown ") + what + " \"" + name + "\"");
     }
@@ -57,8 +68,10 @@ json CommandHandler::state() const {
     json strips = json::array();
     for (std::size_t s = 0; s < strips_.size(); ++s) {
         json routes = json::object();
-        for (std::size_t b = 0; b < buses_.size(); ++b) routes[buses_[b]] = mixer_.route(s, b);
-        strips.push_back({{"name", strips_[s]},
+        for (std::size_t b = 0; b < buses_.size(); ++b) routes[buses_[b].name] = mixer_.route(s, b);
+        strips.push_back({{"name", strips_[s].name},
+                          {"kind", kindName(strips_[s].kind)},
+                          {"device", strips_[s].device},
                           {"gain_db", round1(mixer_.stripGainDb(s))},
                           {"mute", mixer_.stripMuted(s)},
                           {"solo", mixer_.stripSolo(s)},
@@ -66,7 +79,9 @@ json CommandHandler::state() const {
     }
     json buses = json::array();
     for (std::size_t b = 0; b < buses_.size(); ++b) {
-        buses.push_back({{"name", buses_[b]},
+        buses.push_back({{"name", buses_[b].name},
+                         {"kind", kindName(buses_[b].kind)},
+                         {"device", buses_[b].device},
                          {"gain_db", round1(mixer_.busGainDb(b))},
                          {"mute", mixer_.busMuted(b)}});
     }
@@ -128,6 +143,65 @@ CommandResult CommandHandler::setBus(const json& request) {
     return {{{"ok", true}}, true, std::nullopt};
 }
 
+json CommandHandler::devicesJson() const {
+    if (router_ == nullptr) return {{"inputs", json::array()}, {"outputs", json::array()}};
+    const DeviceLists lists = router_->devices();
+    return {{"inputs", deviceArray(lists.inputs)}, {"outputs", deviceArray(lists.outputs)}};
+}
+
+void CommandHandler::assignStripDevice(std::size_t strip, const std::string& device) {
+    Channel& ch = strips_.at(strip);
+    if (ch.kind != ChannelKind::Hardware || isOwnNode(device)) {
+        throw std::invalid_argument("cannot assign " + device + " to " + ch.name);
+    }
+    if (router_ != nullptr) router_->assignStrip(strip, device);
+    ch.device = device;
+}
+
+void CommandHandler::assignBusDevice(std::size_t bus, const std::string& device) {
+    Channel& ch = buses_.at(bus);
+    if (ch.kind != ChannelKind::Hardware || isOwnNode(device)) {
+        throw std::invalid_argument("cannot assign " + device + " to " + ch.name);
+    }
+    if (router_ != nullptr) router_->assignBus(bus, device);
+    ch.device = device;
+}
+
+CommandResult CommandHandler::setDevice(const json& request) {
+    if (router_ == nullptr) throw std::invalid_argument("device routing is not available");
+    const bool isStrip = request.contains("strip");
+    if (isStrip == request.contains("bus")) throw std::invalid_argument("give exactly one of \"strip\" or \"bus\"");
+    if (!request.contains("device") || !request["device"].is_string()) {
+        throw std::invalid_argument("device must be a device name (or \"\" to disconnect)");
+    }
+    const auto device = request["device"].get<std::string>();
+    const std::size_t index = isStrip ? resolve(request["strip"], strips_, "strip")
+                                      : resolve(request["bus"], buses_, "bus");
+    const Channel& ch = isStrip ? strips_[index] : buses_[index];
+    if (ch.kind != ChannelKind::Hardware) {
+        throw std::invalid_argument(ch.name + " is virtual; its device is fixed");
+    }
+    if (isOwnNode(device)) {
+        throw std::invalid_argument("cannot use a SpudMix device here (it would create a feedback loop)");
+    }
+    if (!device.empty()) {
+        const DeviceLists lists = router_->devices();
+        const auto& allowed = isStrip ? lists.inputs : lists.outputs;
+        const bool found = std::any_of(allowed.begin(), allowed.end(),
+                                       [&](const DeviceInfo& d) { return d.name == device; });
+        if (!found) {
+            throw std::invalid_argument(std::string("unknown ") + (isStrip ? "input" : "output") +
+                                        " device \"" + device + "\"");
+        }
+    }
+    if (isStrip) {
+        assignStripDevice(index, device);
+    } else {
+        assignBusDevice(index, device);
+    }
+    return {{{"ok", true}}, true, std::nullopt};
+}
+
 CommandResult CommandHandler::handle(std::string_view line) {
     json request = json::parse(line.begin(), line.end(), nullptr, /*allow_exceptions=*/false);
     if (request.is_discarded() || !request.is_object()) {
@@ -145,6 +219,10 @@ CommandResult CommandHandler::handle(std::string_view line) {
             result = setStrip(request);
         } else if (cmd == "set_bus") {
             result = setBus(request);
+        } else if (cmd == "set_device") {
+            result = setDevice(request);
+        } else if (cmd == "list_devices") {
+            result.reply = {{"ok", true}, {"devices", devicesJson()}};
         } else if (cmd == "subscribe") {
             const bool on = !request.contains("meters") || requireBool(request["meters"], "meters");
             result.reply = {{"ok", true}};

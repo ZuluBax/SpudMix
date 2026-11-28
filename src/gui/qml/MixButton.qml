@@ -12,7 +12,7 @@ Button {
     checkable: false
     Accessible.checkable: true
     Accessible.checked: checked
-    implicitWidth: 36
+    implicitWidth: 34
     implicitHeight: 26
     font.pixelSize: 12
     font.bold: true

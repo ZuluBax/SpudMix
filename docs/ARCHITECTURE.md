@@ -52,7 +52,8 @@ PipeWire-based desktops, with Bazzite as the first target.
 | `src/audio/` | `EngineNode` | 1 ✅ | The PipeWire filter node; hands port buffers to `MixerCore` |
 | `src/devices/` | `GraphRegistry` | 1 ✅ | Live copy of PipeWire nodes, ports and links |
 | `src/routing/` | `VirtualDevice` | 1 ✅ | Creates virtual inputs (Audio/Sink) and outputs (Audio/Source/Virtual) |
-| `src/routing/` | `LinkManager` | 1 ✅ | Desired wires, re-created automatically when devices reappear |
+| `src/routing/` | `LinkManager` | 1 ✅ | Named desired wires; re-created when devices reappear, torn down when replaced |
+| `src/routing/` | `EngineRouting` | 3 ✅ | `DeviceRouter` implementation: lists devices, wires H strips / A buses to chosen devices |
 | `src/effects/` | DSP | 4 | EQ (biquads), compressor, gate, denoiser (RNNoise), limiter, reverb/delay |
 | `src/network/` | VBAN | 5 | UDP audio streams in and out, VBAN-Text |
 | `src/midi/` | MIDI | 5 | MIDI controller mapping (ALSA sequencer or PipeWire MIDI) |

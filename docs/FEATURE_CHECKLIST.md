@@ -3,7 +3,7 @@
 Status values: **planned** · **in development** · **implemented** · **tested**
 ("tested" means it has been verified on real hardware or a real PipeWire graph.)
 
-Last updated: 2026-11-28 (Stage 2 first pass)
+Last updated: 2026-11-28 (Stage 3 complete)
 
 ## Audio foundation (Stage 1)
 
@@ -11,14 +11,14 @@ Last updated: 2026-11-28 (Stage 2 first pass)
 |---------|--------|--------|-------|
 | Connect to PipeWire | n/a | **tested** | libpipewire 1.6 |
 | Detect audio input/output devices | ✓ | **tested** | `spudmix-engine --list` |
-| Virtual input device (apps play into it) | VAIO / AUX / VAIO3 | **tested** | "SpudMix V1". Prototype has 1 of 3 |
-| Virtual output device (apps record from it) | B1–B3 | **tested** | "SpudMix B1". Prototype has 1 of 3 |
+| Virtual input devices (apps play into them) | VAIO / AUX / VAIO3 | **tested** | "SpudMix V1–V3" |
+| Virtual output devices (apps record from them) | B1–B3 | **tested** | "SpudMix B1–B3" |
 | Basic routing engine | ✓ | **tested** | 440/660 Hz stereo passthrough test, exact level |
 | Hardware input to strip | ✓ | **tested** | Stereo and mono mics link correctly (links verified, not audio) |
 | Hardware output bus (A1) | ✓ | **tested** | Quiet tone to Xonar Speakers (AUX0/AUX1 positional mapping), level confirmed at the sink |
 | No leftover devices after a crash | n/a | **tested** | `kill -9` leaves 0 ports |
 | Never changes desktop default devices | n/a | **tested** | Checked by the integration test |
-| Auto re-link when a device reappears | ✓ | implemented | `LinkManager::reconcile`. Needs an unplug/replug test |
+| Auto re-link when a device reappears | ✓ | **tested** | Unplug/replug simulated in `routing_test.py` |
 
 ## Mixer interface (Stage 2)
 
@@ -35,24 +35,27 @@ Last updated: 2026-11-28 (Stage 2 first pass)
 | Routing buttons per strip | ✓ | implemented (GUI) / **tested** (engine) | |
 | GUI reconnects when engine starts later | n/a | **tested** | |
 | Closing GUI keeps audio running | n/a | **tested** | Engine is a separate process |
-| Bus meter when bus has no device attached | ✓ | planned | Currently empty (engine skips unattached buses) |
+| Bus meter when bus has no device attached | ✓ | **tested** | Scratch buffers; `routing_test.py` |
 | Mono button per strip / bus | ✓ | planned | |
 | Pan / stereo position | ✓ | planned | |
 | Rename strips (labels) | ✓ | planned | |
 
 ## Full routing (Stage 3)
 
-| Feature | Potato | Status |
-|---------|--------|--------|
-| 5 hardware input strips | ✓ | planned (engine supports up to 16) |
-| 3 virtual input strips | ✓ | planned |
-| A1–A5 hardware buses | ✓ | planned (brief said A1–A3; Potato has 5) |
-| B1–B3 virtual buses | ✓ | planned |
-| Multiple simultaneous routes per strip | ✓ | implemented in engine |
-| Independent bus gain / mute | ✓ | implemented in engine |
-| Multiple devices with different clocks | ✓ | planned (PipeWire resampling, needs testing) |
-| Choose A1 master device / sample rate | ✓ | planned |
-| Bus modes (mix-down, composite, up-mix...) | ✓ | planned |
+| Feature | Potato | Status | Notes |
+|---------|--------|--------|-------|
+| 5 hardware input strips (H1–H5) | ✓ | **tested** | |
+| 3 virtual input strips (V1–V3) | ✓ | **tested** | |
+| A1–A5 hardware buses | ✓ | **tested** | |
+| B1–B3 virtual buses | ✓ | **tested** | |
+| Pick a device per hardware strip / A bus (live) | ✓ | **tested** | `set_device`, GUI drop-downs |
+| Multiple simultaneous routes, no leakage | ✓ | **tested** | 3 tones at once, 0 leakage measured |
+| Independent bus gain / mute | ✓ | **tested** | |
+| Feedback-loop protection (own devices refused) | n/a | **tested** | |
+| Device list updates live (plug/unplug) | ✓ | implemented | `devices` event every 0.5 s on change |
+| Multiple devices with different clocks | ✓ | **tested** (60 s) | Xonar + Corsair + Radeon HDMI + QuadCast: 0 new xruns. A 1-hour run is still to do |
+| Choose A1 master device / sample rate | ✓ | planned | PipeWire currently picks the clock master |
+| Bus modes (mix-down, composite, up-mix...) | ✓ | planned | |
 
 ## Audio processing (Stage 4)
 

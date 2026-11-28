@@ -9,7 +9,37 @@ namespace spudmix {
 LinkManager::LinkManager(pw_core* core, const GraphRegistry& graph) : core_(core), graph_(graph) {}
 
 LinkManager::~LinkManager() {
-    for (auto& [key, proxy] : owned_) pw_proxy_destroy(proxy);
+    for (auto& [ports, owned] : owned_) pw_proxy_destroy(owned.proxy);
+}
+
+void LinkManager::set(const std::string& key, StereoLink link) {
+    dropOwned(key);  // the old target's wires must go, even if the new one is absent
+    wanted_[key] = std::move(link);
+    reconcile();
+}
+
+void LinkManager::remove(const std::string& key) {
+    dropOwned(key);
+    wanted_.erase(key);
+}
+
+// Destroying our proxy destroys the link in PipeWire, because we created it
+// with object.linger=false (verified by the device-switch integration test).
+void LinkManager::dropOwned(const std::string& key) {
+    for (auto it = owned_.begin(); it != owned_.end();) {
+        if (it->second.key == key) {
+            pw_proxy_destroy(it->second.proxy);
+            it = owned_.erase(it);
+        } else {
+            ++it;
+        }
+    }
+}
+
+std::size_t LinkManager::ownedLinkCount(const std::string& key) const {
+    std::size_t n = 0;
+    for (const auto& [ports, owned] : owned_) n += owned.key == key ? 1 : 0;
+    return n;
 }
 
 std::vector<PortInfo> LinkManager::resolve(const Endpoint& endpoint, bool output) const {
@@ -64,14 +94,14 @@ void LinkManager::reconcile() {
     // already destroyed the link itself; we only drop our handle.
     for (auto it = owned_.begin(); it != owned_.end();) {
         if (!graph_.hasPort(it->first.first) || !graph_.hasPort(it->first.second)) {
-            pw_proxy_destroy(it->second);
+            pw_proxy_destroy(it->second.proxy);
             it = owned_.erase(it);
         } else {
             ++it;
         }
     }
 
-    for (const StereoLink& link : wanted_) {
+    for (const auto& [name, link] : wanted_) {
         for (const auto& [src, dst] : pairPorts(resolve(link.from, true), resolve(link.to, false))) {
             const auto key = std::make_pair(src.id, dst.id);
             if (owned_.count(key) != 0 || graph_.linkExists(src.id, dst.id)) continue;
@@ -90,7 +120,7 @@ void LinkManager::reconcile() {
                              link.to.nodeName.c_str(), dst.name.c_str());
                 continue;
             }
-            owned_[key] = proxy;
+            owned_[key] = Owned{proxy, name};
         }
     }
 }

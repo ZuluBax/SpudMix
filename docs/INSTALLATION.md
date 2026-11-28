@@ -55,5 +55,6 @@ through your speakers. Also:
 
 ```bash
 python3 -I tests/integration/control_test.py   # control socket + audio follows commands
+python3 -I tests/integration/routing_test.py   # 8x8 routing, device switching, replug (uses temporary test devices)
 ./scripts/asan-check.sh                        # all tests with AddressSanitizer (needs libasan in the container)
 ```

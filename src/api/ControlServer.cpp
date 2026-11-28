@@ -174,8 +174,10 @@ void ControlServer::drop(int fd) {
     clients_.erase(it);
 }
 
-void ControlServer::broadcastState() {
-    const std::string line = nlohmann::json{{"event", "state"}, {"state", handler_.state()}}.dump();
+void ControlServer::broadcastState() { broadcast({{"event", "state"}, {"state", handler_.state()}}); }
+
+void ControlServer::broadcast(const nlohmann::json& event) {
+    const std::string line = event.dump();
     for (auto it = clients_.begin(); it != clients_.end();) {
         const int fd = it->first;
         ++it;  // queue() may drop this client

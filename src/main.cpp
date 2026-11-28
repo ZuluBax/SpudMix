@@ -1,10 +1,10 @@
-// spudmix-engine: Stage 1 prototype of the SpudMix audio engine (command line only).
+// spudmix-engine: the SpudMix audio engine (runs headless; the GUI and scripts
+// control it through the local control socket, see docs/CONTROL_PROTOCOL.md).
 //
-// Builds this graph (H1 is optional, A1 is optional):
-//
-//   [hardware mic --hw-in] --> H1 strip --+--------------------> B1 bus --> "SpudMix B1" (virtual mic)
-//   apps --> "SpudMix V1" --> V1 strip ---+--> A1 bus --> [speakers/headset --a1]
-//                                         +--> B1 bus
+// Layout (VoiceMeeter Potato style):
+//   inputs:  H1..H5 hardware (pick a mic/line-in each), V1..V3 virtual ("SpudMix V1..V3")
+//   buses:   A1..A5 hardware (pick speakers/headset each), B1..B3 virtual ("SpudMix B1..B3")
+// Every input can be routed to any combination of buses.
 //
 // Run `spudmix-engine --help` for usage.
 #include "api/CommandHandler.hpp"
@@ -12,6 +12,7 @@
 #include "audio/EngineNode.hpp"
 #include "audio/MixerCore.hpp"
 #include "devices/GraphRegistry.hpp"
+#include "routing/EngineRouting.hpp"
 #include "routing/LinkManager.hpp"
 #include "routing/VirtualDevice.hpp"
 
@@ -37,8 +38,12 @@ namespace {
 
 using namespace spudmix;
 
-constexpr const char* kVirtualInputName = "spudmix_v1";
-constexpr const char* kVirtualOutputName = "spudmix_b1";
+// VoiceMeeter Potato layout: 5 hardware + 3 virtual inputs, 5 hardware + 3 virtual buses.
+constexpr int kHardwareStrips = 5;
+constexpr int kVirtualStrips = 3;
+constexpr int kHardwareBuses = 5;
+constexpr int kVirtualBuses = 3;
+constexpr int kDeviceCheckTicks = 15;  // re-check the device list twice a second
 constexpr int kTicksPerSecond = 30;  // meter rate for the GUI
 constexpr int kConsoleEveryTicks = 8;
 
@@ -60,8 +65,9 @@ void printUsage() {
         "  --quiet           Do not print level meters\n"
         "  --help            Show this help\n"
         "\n"
-        "Creates virtual devices \"SpudMix V1\" (play audio into it) and\n"
-        "\"SpudMix B1\" (record from it, e.g. as a Discord microphone).\n"
+        "Creates virtual inputs \"SpudMix V1..V3\" (play app audio into them) and\n"
+        "virtual outputs \"SpudMix B1..B3\" (record from them, e.g. as a Discord mic).\n"
+        "Pick devices for H1..H5 and A1..A5 in the SpudMix window.\n"
         "Use node names from --list, e.g. alsa_output.usb-....analog-stereo");
 }
 
@@ -116,8 +122,9 @@ struct App {
 
     std::unique_ptr<MixerCore> mixer;
     std::unique_ptr<GraphRegistry> graph;
-    std::unique_ptr<VirtualDevice> virtualIn;
-    std::unique_ptr<VirtualDevice> virtualOut;
+    std::vector<std::unique_ptr<VirtualDevice>> virtualDevices;
+    std::unique_ptr<EngineRouting> routing;
+    nlohmann::json lastDevices;
     std::unique_ptr<EngineNode> engine;
     std::unique_ptr<LinkManager> links;
     std::unique_ptr<CommandHandler> commands;
@@ -131,8 +138,8 @@ struct App {
         control.reset();
         links.reset();
         engine.reset();
-        virtualOut.reset();
-        virtualIn.reset();
+        routing.reset();
+        virtualDevices.clear();
         graph.reset();
         if (core != nullptr) {
             spa_hook_remove(&coreListener);
@@ -192,6 +199,15 @@ void onTimer(void* data, std::uint64_t /*expirations*/) {
                              "appears. Check the name with --list.\n",
                              name->c_str());
             }
+        }
+    }
+
+    // Tell GUIs when devices are plugged in or removed.
+    if (app->elapsedTicks % kDeviceCheckTicks == 0) {
+        nlohmann::json devices = app->commands->devicesJson();
+        if (devices != app->lastDevices) {
+            app->lastDevices = devices;
+            app->control->broadcast({{"event", "devices"}, {"devices", std::move(devices)}});
         }
     }
 
@@ -271,38 +287,74 @@ int run(App& app) {
         return 0;
     }
 
-    // Stage 1 layout: two strips, two buses.
-    app.stripNames = {"H1", "V1"};
-    app.busNames = {"A1", "B1"};
-    app.mixer = std::make_unique<MixerCore>(app.stripNames.size(), app.busNames.size());
-    app.mixer->setRoute(0, 1, true);  // H1 -> B1 (mic to virtual mic; not to speakers, to avoid feedback)
-    app.mixer->setRoute(1, 0, true);  // V1 -> A1
-    app.mixer->setRoute(1, 1, true);  // V1 -> B1
+    std::vector<Channel> strips;
+    std::vector<Channel> buses;
+    for (int i = 1; i <= kHardwareStrips; ++i) strips.push_back({"H" + std::to_string(i), ChannelKind::Hardware, ""});
+    for (int i = 1; i <= kVirtualStrips; ++i) {
+        strips.push_back({"V" + std::to_string(i), ChannelKind::Virtual, "spudmix_v" + std::to_string(i)});
+    }
+    for (int i = 1; i <= kHardwareBuses; ++i) buses.push_back({"A" + std::to_string(i), ChannelKind::Hardware, ""});
+    for (int i = 1; i <= kVirtualBuses; ++i) {
+        buses.push_back({"B" + std::to_string(i), ChannelKind::Virtual, "spudmix_b" + std::to_string(i)});
+    }
+    for (const Channel& c : strips) app.stripNames.push_back(c.name);
+    for (const Channel& c : buses) app.busNames.push_back(c.name);
+
+    app.mixer = std::make_unique<MixerCore>(strips.size(), buses.size());
+    const std::size_t busA1 = 0;
+    const std::size_t busB1 = kHardwareBuses;
+    // Defaults: microphones go to the virtual mic B1 (never to speakers, to avoid
+    // feedback); virtual inputs go to A1 so you hear them; V1 also feeds B1.
+    for (int h = 0; h < kHardwareStrips; ++h) app.mixer->setRoute(h, busB1, true);
+    for (int v = 0; v < kVirtualStrips; ++v) app.mixer->setRoute(kHardwareStrips + v, busA1, true);
+    app.mixer->setRoute(kHardwareStrips, busB1, true);
 
     app.consoleStripDb.assign(app.stripNames.size(), kMinDb);
     app.consoleBusDb.assign(app.busNames.size(), kMinDb);
 
     // Control socket first: it is also the single-instance lock, so a second
     // engine stops here before creating duplicate virtual devices.
-    app.commands = std::make_unique<CommandHandler>(*app.mixer, app.stripNames, app.busNames);
+    app.commands = std::make_unique<CommandHandler>(*app.mixer, strips, buses);
     app.control = std::make_unique<ControlServer>(loop, *app.commands, ControlServer::defaultSocketPath());
 
-    app.virtualIn = std::make_unique<VirtualDevice>(app.core, VirtualKind::Input, kVirtualInputName, "SpudMix V1");
-    app.virtualOut = std::make_unique<VirtualDevice>(app.core, VirtualKind::Output, kVirtualOutputName, "SpudMix B1");
+    for (const Channel& c : strips) {
+        if (c.kind == ChannelKind::Virtual) {
+            app.virtualDevices.push_back(std::make_unique<VirtualDevice>(
+                app.core, VirtualKind::Input, c.device, "SpudMix " + c.name));
+        }
+    }
+    for (const Channel& c : buses) {
+        if (c.kind == ChannelKind::Virtual) {
+            app.virtualDevices.push_back(std::make_unique<VirtualDevice>(
+                app.core, VirtualKind::Output, c.device, "SpudMix " + c.name));
+        }
+    }
     app.engine = std::make_unique<EngineNode>(app.core, *app.mixer, app.stripNames, app.busNames);
 
     app.links = std::make_unique<LinkManager>(app.core, *app.graph);
-    app.links->want({{kVirtualInputName, "monitor_"}, {EngineNode::kNodeName, "V1_in_"}});
-    app.links->want({{EngineNode::kNodeName, "B1_out_"}, {kVirtualOutputName, ""}});
-    if (!app.opt.hwIn.empty()) app.links->want({{app.opt.hwIn, ""}, {EngineNode::kNodeName, "H1_in_"}});
-    if (!app.opt.a1.empty()) app.links->want({{EngineNode::kNodeName, "A1_out_"}, {app.opt.a1, ""}});
+    // Virtual channels are wired once and never change.
+    for (const Channel& c : strips) {
+        if (c.kind == ChannelKind::Virtual) {
+            app.links->set("virtual:" + c.name, {{c.device, "monitor_"}, {EngineNode::kNodeName, c.name + "_in_"}});
+        }
+    }
+    for (const Channel& c : buses) {
+        if (c.kind == ChannelKind::Virtual) {
+            app.links->set("virtual:" + c.name, {{EngineNode::kNodeName, c.name + "_out_"}, {c.device, ""}});
+        }
+    }
+    app.routing = std::make_unique<EngineRouting>(*app.links, *app.graph, EngineNode::kNodeName,
+                                                  app.stripNames, app.busNames);
+    app.commands->setRouter(app.routing.get());
+    if (!app.opt.hwIn.empty()) app.commands->assignStripDevice(0, app.opt.hwIn);
+    if (!app.opt.a1.empty()) app.commands->assignBusDevice(busA1, app.opt.a1);
     app.graph->setOnChange([&app] { app.links->reconcile(); });
 
     spa_source* timer = pw_loop_add_timer(loop, &onTimer, &app);
     timespec interval{0, 1'000'000'000 / kTicksPerSecond};
     pw_loop_update_timer(loop, timer, &interval, &interval, false);
 
-    std::printf("SpudMix engine running. Play audio to \"SpudMix V1\"; record from \"SpudMix B1\".%s\n"
+    std::printf("SpudMix engine running: inputs H1-H5, V1-V3; buses A1-A5, B1-B3.%s\n"
                 "Control socket: %s\n",
                 app.opt.seconds > 0 ? "" : " Ctrl+C to stop.", app.control->path().c_str());
     pw_main_loop_run(app.loop);

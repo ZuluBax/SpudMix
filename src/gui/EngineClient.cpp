@@ -43,6 +43,7 @@ void EngineClient::tryConnect() {
 void EngineClient::onConnected() {
     buffer_.clear();
     send({{"cmd", "get_state"}});
+    send({{"cmd", "list_devices"}});
     send({{"cmd", "subscribe"}, {"meters", true}});
     emit connectedChanged();
 }
@@ -52,6 +53,9 @@ void EngineClient::onDisconnected() {
     buses_.clear();
     stripMeters_.clear();
     busMeters_.clear();
+    inputDevices_.clear();
+    outputDevices_.clear();
+    emit devicesChanged();
     emit stateChanged();
     emit metersChanged();
     emit connectedChanged();
@@ -79,6 +83,8 @@ void EngineClient::handleMessage(const QJsonObject& message) {
         stripMeters_ = message.value("strips").toArray().toVariantList();
         busMeters_ = message.value("buses").toArray().toVariantList();
         emit metersChanged();
+    } else if (event == "devices" || message.contains("devices")) {
+        applyDevices(message.value("devices").toObject());
     } else if (event == "state" || message.contains("state")) {
         applyState(message.value("state").toObject());
     } else if (message.value("ok").toBool(true) == false) {
@@ -91,6 +97,12 @@ void EngineClient::applyState(const QJsonObject& state) {
     strips_ = state.value("strips").toArray().toVariantList();
     buses_ = state.value("buses").toArray().toVariantList();
     emit stateChanged();
+}
+
+void EngineClient::applyDevices(const QJsonObject& devices) {
+    inputDevices_ = devices.value("inputs").toArray().toVariantList();
+    outputDevices_ = devices.value("outputs").toArray().toVariantList();
+    emit devicesChanged();
 }
 
 void EngineClient::send(const QJsonObject& request) {
@@ -115,4 +127,10 @@ void EngineClient::setBusGain(int bus, double db) {
 }
 void EngineClient::setBusMute(int bus, bool on) {
     send({{"cmd", "set_bus"}, {"bus", bus}, {"mute", on}});
+}
+void EngineClient::setStripDevice(int strip, const QString& device) {
+    send({{"cmd", "set_device"}, {"strip", strip}, {"device", device}});
+}
+void EngineClient::setBusDevice(int bus, const QString& device) {
+    send({{"cmd", "set_device"}, {"bus", bus}, {"device", device}});
 }

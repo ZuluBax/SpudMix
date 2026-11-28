@@ -40,9 +40,13 @@ public:
     LinkManager(const LinkManager&) = delete;
     LinkManager& operator=(const LinkManager&) = delete;
 
-    void want(StereoLink link) { wanted_.push_back(std::move(link)); }
+    // Each wanted connection has a name (e.g. "strip:H1"), so it can be
+    // replaced or removed later when the user picks a different device.
+    void set(const std::string& key, StereoLink link);
+    void remove(const std::string& key);  // also tears down its existing wires
     void reconcile();
     [[nodiscard]] std::size_t ownedLinkCount() const { return owned_.size(); }
+    [[nodiscard]] std::size_t ownedLinkCount(const std::string& key) const;
 
     // Pure helper, exposed for unit tests: picks which source port feeds each
     // of the (up to 2) destination ports. Returns (sourcePort, destPort) pairs.
@@ -54,9 +58,15 @@ private:
 
     pw_core* core_;
     const GraphRegistry& graph_;
-    std::vector<StereoLink> wanted_;
+    void dropOwned(const std::string& key);
+
+    std::map<std::string, StereoLink> wanted_;
+    struct Owned {
+        pw_proxy* proxy = nullptr;
+        std::string key;  // which wanted connection created it
+    };
     // Links we created, keyed by (output port id, input port id).
-    std::map<std::pair<std::uint32_t, std::uint32_t>, pw_proxy*> owned_;
+    std::map<std::pair<std::uint32_t, std::uint32_t>, Owned> owned_;
 };
 
 }  // namespace spudmix

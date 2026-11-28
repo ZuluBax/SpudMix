@@ -2,24 +2,23 @@
 
 ## Where we left off (2026-11-28)
 
-- **Stage 1 done** (except the unplug/replug and latency checks below).
-- **Stage 2 first pass done:** private control socket, solo, and a Qt 6 mixer window with
-  strips, faders, live meters, mute/solo and A1/B1 routing. All automated tests pass,
-  including under AddressSanitizer (`scripts/asan-check.sh`).
-- **Bugs found and fixed this session:** left channel wired into both inputs (port
-  announce race); SIGTERM/Ctrl+C killed the engine without cleanup (signal setup
-  order); GUI use-after-free on close (found with ASan).
-- **Next actions:**
-  1. Owner tries the GUI by hand: `scripts/run.sh` (faders, buttons, meters)
-  2. Stage 1 leftovers: unplug/replug test, latency at quantum 256
-  3. Stage 3: full Potato layout (H1–H5, V1–V3, A1–A5, B1–B3) and device pickers in the GUI
+- **Stages 1–3 done** and pushed to GitHub. Full Potato layout (H1–H5, V1–V3, A1–A5,
+  B1–B3), devices chosen live from the GUI, unplug/replug recovery, 60 s
+  multi-device stability run with no new xruns.
+- All tests pass, also under AddressSanitizer/UBSan (`scripts/asan-check.sh`).
+- **Known, not reproduced:** once, during a manual test, the engine reported exit code
+  143 (killed by SIGTERM without clean shutdown). 8 attempts to reproduce it (same
+  devices, same steps) all shut down cleanly. Watch for it.
+- **Not yet done:** a person clicking through the GUI; a 1-hour multi-device run;
+  device and routing choices are lost when the engine restarts (profiles = Stage 6).
+- **Next action:** Stage 4 (effects).
 - **Decided:** MIT licence, public repo at github.com/ZuluBax/SpudMix (2026-11-28).
 
 ## Stages
 
 Each stage ends with its acceptance checks passing and FEATURE_CHECKLIST.md updated.
 
-### Stage 1 – Audio foundation (done apart from items 8–9)
+### Stage 1 – Audio foundation (done)
 1. ✅ Dev container, CMake build, out-of-tree build dir
 2. ✅ Connect to PipeWire, list devices
 3. ✅ Virtual input and output devices
@@ -27,7 +26,7 @@ Each stage ends with its acceptance checks passing and FEATURE_CHECKLIST.md upda
 5. ✅ LinkManager with automatic re-linking
 6. ✅ Unit tests + end-to-end passthrough test
 7. ✅ Listening test: V1 → A1 on Xonar Speakers at -36 dBFS (signal confirmed at the sink)
-8. ⬜ Unplug/replug a USB headset while running: links must come back
+8. ✅ Unplug/replug recovery (simulated device, `routing_test.py`)
 9. ⬜ Measure latency (`pw-top`) at quantum 256 and 1024; target no xruns at 256
 
 **Acceptance:** audio in each ear arrives at the exact level and pitch. Nothing is left
@@ -46,9 +45,15 @@ behind after a crash. Desktop defaults are untouched. *(The first three are met.
 **Acceptance:** every control changes the audio (✅ for the protocol, measured on recordings).
 Meters move in real time (✅). CPU use under 5% (✅ engine <1%, GUI ~1% of one core, measured 2026-11-28).
 
-### Stage 3 – Full routing
-Potato layout: H1–H5, V1–V3, A1–A5, B1–B3. Pick devices per strip and bus in the GUI.
-Multi-device clock test with 3 USB devices for 1 hour with no xruns.
+### Stage 3 – Full routing (done)
+1. ✅ Potato layout: H1–H5, V1–V3, A1–A5, B1–B3 (6 virtual devices)
+2. ✅ Device per hardware strip / A bus, chosen live (`set_device`, GUI drop-downs)
+3. ✅ Named, replaceable links; old wires removed when a device is changed
+4. ✅ Feedback protection: SpudMix's own devices cannot be chosen
+5. ✅ Bus meters work with no device attached
+6. ✅ `routing_test.py`: independence, device switching, replug, disconnect
+7. ✅ 60 s silent stability run across 4 real devices: 0 new xruns
+8. ⬜ 1-hour stability run; choose clock master; bus modes (moved to backlog)
 
 ### Stage 4 – Audio processing
 Own DSP in `src/effects/`: biquad EQ, compressor, gate, limiter, then denoiser

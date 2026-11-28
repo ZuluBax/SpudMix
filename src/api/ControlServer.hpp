@@ -33,6 +33,7 @@ public:
     [[nodiscard]] std::size_t clientCount() const { return clients_.size(); }
 
     void broadcastState();
+    void broadcast(const nlohmann::json& event);  // to every client
     void sendMeters(const nlohmann::json& meters);  // to subscribed clients only
 
 private:

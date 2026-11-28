@@ -7,8 +7,8 @@ ApplicationWindow {
     id: window
     title: "SpudMix"
     visible: true
-    width: 760
-    height: 560
+    width: 1170
+    height: 960
     minimumWidth: 480
     minimumHeight: 480
     color: Theme.window
@@ -50,68 +50,68 @@ ApplicationWindow {
     }
 
     ScrollView {
+        id: scroller
         anchors.fill: parent
         anchors.margins: 16
         visible: EngineClient.connected
         contentWidth: mixer.implicitWidth
+        contentHeight: mixer.implicitHeight
 
-        RowLayout {
+        // Inputs on top, buses underneath (8 + 8 strips do not fit side by side).
+        ColumnLayout {
             id: mixer
-            height: Math.max(440, window.height - 48 - 32 - 24)
-            spacing: 24
+            spacing: 14
 
-            ColumnLayout {
-                Layout.fillHeight: true
-                Text { text: qsTr("INPUTS"); color: Theme.textDim; font.pixelSize: 12; font.bold: true }
-                Row {
-                    Layout.fillHeight: true
-                    spacing: 8
-                    Repeater {
-                        model: EngineClient.strips
-                        ChannelStrip {
-                            required property var modelData
-                            required property int index
-                            height: parent.height
-                            name: modelData.name
-                            subtitle: window.subtitleFor(modelData.name)
-                            gainDb: modelData.gain_db
-                            muted: modelData.mute
-                            soloed: modelData.solo
-                            routes: modelData.routes
-                            busNames: window.busNames
-                            levels: EngineClient.stripMeters[index] ?? [-96, -96]
-                            onGainMoved: db => EngineClient.setStripGain(index, db)
-                            onMuteToggled: on => EngineClient.setStripMute(index, on)
-                            onSoloToggled: on => EngineClient.setStripSolo(index, on)
-                            onRouteToggled: (bus, on) => EngineClient.setRoute(index, bus, on)
-                        }
+            Text { text: qsTr("INPUTS"); color: Theme.textDim; font.pixelSize: 12; font.bold: true }
+            Row {
+                spacing: 8
+                Repeater {
+                    model: EngineClient.strips
+                    ChannelStrip {
+                        required property var modelData
+                        required property int index
+                        height: 430
+                        name: modelData.name
+                        subtitle: window.subtitleFor(modelData.name)
+                        kind: modelData.kind
+                        device: modelData.device
+                        deviceOptions: EngineClient.inputDevices
+                        gainDb: modelData.gain_db
+                        muted: modelData.mute
+                        soloed: modelData.solo
+                        routes: modelData.routes
+                        busNames: window.busNames
+                        levels: EngineClient.stripMeters[index] ?? [-96, -96]
+                        onGainMoved: db => EngineClient.setStripGain(index, db)
+                        onMuteToggled: on => EngineClient.setStripMute(index, on)
+                        onSoloToggled: on => EngineClient.setStripSolo(index, on)
+                        onRouteToggled: (bus, on) => EngineClient.setRoute(index, bus, on)
+                        onDeviceChosen: d => EngineClient.setStripDevice(index, d)
                     }
                 }
             }
 
-            Rectangle { Layout.fillHeight: true; width: 1; color: Theme.panelBorder }
-
-            ColumnLayout {
-                Layout.fillHeight: true
-                Text { text: qsTr("BUSES"); color: Theme.textDim; font.pixelSize: 12; font.bold: true }
-                Row {
-                    Layout.fillHeight: true
-                    spacing: 8
-                    Repeater {
-                        model: EngineClient.buses
-                        ChannelStrip {
-                            required property var modelData
-                            required property int index
-                            height: parent.height
-                            isBus: true
-                            name: modelData.name
-                            subtitle: window.subtitleFor(modelData.name)
-                            gainDb: modelData.gain_db
-                            muted: modelData.mute
-                            levels: EngineClient.busMeters[index] ?? [-96, -96]
-                            onGainMoved: db => EngineClient.setBusGain(index, db)
-                            onMuteToggled: on => EngineClient.setBusMute(index, on)
-                        }
+            Text { text: qsTr("BUSES"); color: Theme.textDim; font.pixelSize: 12; font.bold: true }
+            Row {
+                spacing: 8
+                Repeater {
+                    model: EngineClient.buses
+                    ChannelStrip {
+                        required property var modelData
+                        required property int index
+                        height: 330
+                        isBus: true
+                        name: modelData.name
+                        subtitle: window.subtitleFor(modelData.name)
+                        kind: modelData.kind
+                        device: modelData.device
+                        deviceOptions: EngineClient.outputDevices
+                        gainDb: modelData.gain_db
+                        muted: modelData.mute
+                        levels: EngineClient.busMeters[index] ?? [-96, -96]
+                        onGainMoved: db => EngineClient.setBusGain(index, db)
+                        onMuteToggled: on => EngineClient.setBusMute(index, on)
+                        onDeviceChosen: d => EngineClient.setBusDevice(index, d)
                     }
                 }
             }

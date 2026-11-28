@@ -16,12 +16,32 @@ int failures = 0;
     } while (0)
 
 using nlohmann::json;
+using spudmix::Channel;
+using spudmix::ChannelKind;
 using spudmix::CommandHandler;
 using spudmix::MixerCore;
 
+// Records what the handler asked the routing layer to do.
+struct FakeRouter : spudmix::DeviceRouter {
+    std::vector<std::string> calls;
+    spudmix::DeviceLists devices() const override {
+        return {{{"mic_a", "Mic A"}, {"mic_b", "Mic B"}}, {{"spk_a", "Speakers A"}}};
+    }
+    void assignStrip(std::size_t strip, const std::string& device) override {
+        calls.push_back("strip" + std::to_string(strip) + "=" + device);
+    }
+    void assignBus(std::size_t bus, const std::string& device) override {
+        calls.push_back("bus" + std::to_string(bus) + "=" + device);
+    }
+};
+
 struct Fixture {
     MixerCore mixer{2, 2};
-    CommandHandler handler{mixer, {"H1", "V1"}, {"A1", "B1"}};
+    FakeRouter router;
+    CommandHandler handler{mixer,
+                           {{"H1", ChannelKind::Hardware, ""}, {"V1", ChannelKind::Virtual, "spudmix_v1"}},
+                           {{"A1", ChannelKind::Hardware, ""}, {"B1", ChannelKind::Virtual, "spudmix_b1"}},
+                           &router};
     json send(const std::string& line) { return handler.handle(line).reply; }
 };
 
@@ -93,6 +113,60 @@ void testRejectsBadInputWithoutPartialChanges() {
     CHECK(!f.handler.handle(R"({"cmd":"set_bus","bus":"Q"})").stateChanged);
 }
 
+void testStateShowsKindAndDevice() {
+    Fixture f;
+    const json st = f.send(R"({"cmd":"get_state"})")["state"];
+    CHECK(st["strips"][0]["kind"] == "hardware");
+    CHECK(st["strips"][0]["device"] == "");
+    CHECK(st["strips"][1]["kind"] == "virtual");
+    CHECK(st["strips"][1]["device"] == "spudmix_v1");
+    CHECK(st["buses"][1]["kind"] == "virtual");
+}
+
+void testListDevices() {
+    Fixture f;
+    const json r = f.send(R"({"cmd":"list_devices"})");
+    CHECK(r["ok"] == true);
+    CHECK(r["devices"]["inputs"].size() == 2);
+    CHECK(r["devices"]["inputs"][1]["name"] == "mic_b");
+    CHECK(r["devices"]["outputs"][0]["description"] == "Speakers A");
+}
+
+void testSetDevice() {
+    Fixture f;
+    auto result = f.handler.handle(R"({"cmd":"set_device","strip":"H1","device":"mic_b"})");
+    CHECK(result.reply["ok"] == true);
+    CHECK(result.stateChanged);
+    CHECK(f.router.calls.size() == 1 && f.router.calls[0] == "strip0=mic_b");
+    CHECK(f.send(R"({"cmd":"get_state"})")["state"]["strips"][0]["device"] == "mic_b");
+
+    CHECK(f.send(R"({"cmd":"set_device","bus":"A1","device":"spk_a"})")["ok"] == true);
+    CHECK(f.router.calls.back() == "bus0=spk_a");
+    // Disconnect.
+    CHECK(f.send(R"({"cmd":"set_device","strip":0,"device":""})")["ok"] == true);
+    CHECK(f.router.calls.back() == "strip0=");
+    CHECK(f.send(R"({"cmd":"get_state"})")["state"]["strips"][0]["device"] == "");
+}
+
+void testSetDeviceRejections() {
+    Fixture f;
+    // Our own devices would create a feedback loop.
+    json r = f.send(R"({"cmd":"set_device","bus":"A1","device":"spudmix_v1"})");
+    CHECK(r["ok"] == false && errorOf(r).find("feedback") != std::string::npos);
+    // Virtual channels have a fixed device.
+    r = f.send(R"({"cmd":"set_device","strip":"V1","device":"mic_a"})");
+    CHECK(r["ok"] == false && errorOf(r).find("virtual") != std::string::npos);
+    // Wrong kind of device: an output on an input strip, and vice versa.
+    CHECK(f.send(R"({"cmd":"set_device","strip":"H1","device":"spk_a"})")["ok"] == false);
+    CHECK(f.send(R"({"cmd":"set_device","bus":"A1","device":"mic_a"})")["ok"] == false);
+    CHECK(f.send(R"({"cmd":"set_device","strip":"H1","device":"nope"})")["ok"] == false);
+    CHECK(f.send(R"({"cmd":"set_device","strip":"H1","device":42})")["ok"] == false);
+    CHECK(f.send(R"({"cmd":"set_device","strip":"H1"})")["ok"] == false);
+    CHECK(f.send(R"({"cmd":"set_device","strip":"H1","bus":"A1","device":"mic_a"})")["ok"] == false);
+    CHECK(f.send(R"({"cmd":"set_device","device":"mic_a"})")["ok"] == false);
+    CHECK(f.router.calls.empty());  // nothing reached the routing layer
+}
+
 void testSubscribe() {
     Fixture f;
     auto r = f.handler.handle(R"({"cmd":"subscribe"})");
@@ -126,6 +200,10 @@ int main() {
     testRejectsBadInputWithoutPartialChanges();
     testSubscribe();
     testMetersInDb();
+    testStateShowsKindAndDevice();
+    testListDevices();
+    testSetDevice();
+    testSetDeviceRejections();
     if (failures == 0) std::puts("All CommandHandler tests passed.");
     return failures == 0 ? 0 : 1;
 }

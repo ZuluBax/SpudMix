@@ -23,6 +23,8 @@ class EngineClient : public QObject {
     Q_PROPERTY(QVariantList stripMeters READ stripMeters NOTIFY metersChanged)
     Q_PROPERTY(QVariantList busMeters READ busMeters NOTIFY metersChanged)
     Q_PROPERTY(QString lastError READ lastError NOTIFY lastErrorChanged)
+    Q_PROPERTY(QVariantList inputDevices READ inputDevices NOTIFY devicesChanged)
+    Q_PROPERTY(QVariantList outputDevices READ outputDevices NOTIFY devicesChanged)
 
 public:
     explicit EngineClient(QObject* parent = nullptr);
@@ -34,6 +36,8 @@ public:
     [[nodiscard]] QVariantList stripMeters() const { return stripMeters_; }
     [[nodiscard]] QVariantList busMeters() const { return busMeters_; }
     [[nodiscard]] QString lastError() const { return lastError_; }
+    [[nodiscard]] QVariantList inputDevices() const { return inputDevices_; }
+    [[nodiscard]] QVariantList outputDevices() const { return outputDevices_; }
 
     Q_INVOKABLE void setStripGain(int strip, double db);
     Q_INVOKABLE void setStripMute(int strip, bool on);
@@ -41,6 +45,8 @@ public:
     Q_INVOKABLE void setRoute(int strip, const QString& bus, bool on);
     Q_INVOKABLE void setBusGain(int bus, double db);
     Q_INVOKABLE void setBusMute(int bus, bool on);
+    Q_INVOKABLE void setStripDevice(int strip, const QString& device);  // "" = none
+    Q_INVOKABLE void setBusDevice(int bus, const QString& device);
 
     static QString socketPath();
 
@@ -49,6 +55,7 @@ signals:
     void stateChanged();
     void metersChanged();
     void lastErrorChanged();
+    void devicesChanged();
 
 private:
     void tryConnect();
@@ -57,6 +64,7 @@ private:
     void onReadyRead();
     void handleMessage(const QJsonObject& message);
     void applyState(const QJsonObject& state);
+    void applyDevices(const QJsonObject& devices);
     void send(const QJsonObject& request);
 
     QLocalSocket socket_;
@@ -67,4 +75,6 @@ private:
     QVariantList stripMeters_;
     QVariantList busMeters_;
     QString lastError_;
+    QVariantList inputDevices_;
+    QVariantList outputDevices_;
 };

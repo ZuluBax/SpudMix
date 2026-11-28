@@ -104,15 +104,17 @@ def main():
         c, watcher = Client(), Client()
         print("state")
         st = c.call({"cmd": "get_state"})["state"]
-        check([s["name"] for s in st["strips"]] == ["H1", "V1"], "strips are H1, V1")
-        check(st["strips"][1]["routes"] == {"A1": True, "B1": True}, "V1 routed to A1 and B1")
+        v1 = next(s for s in st["strips"] if s["name"] == "V1")
+        check(len(st["strips"]) == 8 and len(st["buses"]) == 8, "8 strips and 8 buses")
+        check(v1["routes"]["A1"] and v1["routes"]["B1"], "V1 routed to A1 and B1 by default")
 
         print("audio follows commands")
         p = recorded_peak(work)
         check(abs(p - 0.251) < 0.02, f"unity gain: peak {p:.3f} (expect 0.251)")
         check(c.call({"cmd": "set_strip", "strip": "V1", "gain_db": -6})["ok"], "set V1 to -6 dB")
         ev = watcher.recv(lambda m: m.get("event") == "state")
-        check(ev["state"]["strips"][1]["gain_db"] == -6.0, "other clients are told about the change")
+        ev_v1 = next(s for s in ev["state"]["strips"] if s["name"] == "V1")
+        check(ev_v1["gain_db"] == -6.0, "other clients are told about the change")
         p = recorded_peak(work)
         check(abs(p - 0.1259) < 0.01, f"-6 dB: peak {p:.4f} (expect 0.126)")
         c.call({"cmd": "set_strip", "strip": "V1", "mute": True})
@@ -139,7 +141,7 @@ def main():
         t0 = time.time()
         frames = [c.recv(lambda m: m.get("event") == "meters") for _ in range(15)]
         rate = 15 / (time.time() - t0)
-        check(len(frames[0]["strips"]) == 2 and len(frames[0]["buses"]) == 2, "meter frame has 2 strips, 2 buses")
+        check(len(frames[0]["strips"]) == 8 and len(frames[0]["buses"]) == 8, "meter frame has 8 strips, 8 buses")
         check(20 <= rate <= 40, f"meters arrive at ~30/s (got {rate:.0f}/s)")
     finally:
         engine.terminate()
