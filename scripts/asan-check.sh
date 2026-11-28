@@ -15,6 +15,8 @@ distrobox enter spudmix-dev -- bash -c "
   python3 -I '$SRC/tests/integration/routing_test.py' '$A/spudmix-engine'
   python3 -I '$SRC/tests/integration/effects_test.py' '$A/spudmix-engine'
   python3 -I '$SRC/tests/integration/stage5_test.py' '$A/spudmix-engine'
+  # service_test.sh is not run here: systemd-run starts the unit on the HOST,
+  # which has no ASan runtime. Run it with the normal build instead.
   '$SRC/tests/integration/passthrough_test.sh' '$A/spudmix-engine'
 "
 echo "ASan/UBSan check passed."

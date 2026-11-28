@@ -3,7 +3,7 @@
 Status values: **planned** · **in development** · **implemented** · **tested**
 ("tested" means it has been verified on real hardware or a real PipeWire graph.)
 
-Last updated: 2026-11-28 (Stage 5 complete)
+Last updated: 2026-11-28 (Stage 6 complete, version 0.6.0)
 
 ## Audio foundation (Stage 1)
 
@@ -91,11 +91,17 @@ Last updated: 2026-11-28 (Stage 5 complete)
 
 ## Final application (Stage 6)
 
-| Feature | Potato | Status |
-|---------|--------|--------|
-| Save / load profiles (JSON) | ✓ (XML) | planned |
-| Start with the desktop session | ✓ | planned (systemd user service) |
-| Device recovery after unplug / sleep | ✓ | in development (re-link exists) |
-| Restart audio engine button | ✓ | planned |
-| Installer and updates | ✓ | planned |
-| Bazzite compatibility test pass | n/a | planned |
+| Feature | Potato | Status | Notes |
+|---------|--------|--------|-------|
+| Auto-save and restore the whole setup | ✓ | **tested** | session.json every 2 s if changed, and at shutdown |
+| Named profiles: save / load / delete | ✓ (XML) | **tested** | JSON; loading goes through validated commands |
+| Start with the desktop session | ✓ | **tested** (transient unit) | systemd user service; `install.sh --autostart` |
+| Restart if the engine crashes | n/a | **tested** | `kill -9` → back in ~1.5 s with settings intact |
+| "Restart audio engine" button | ✓ | **tested** | Only when running as the service (`--service`) |
+| Device recovery after unplug/replug | ✓ | **tested** | Since Stage 3 (`routing_test.py`) |
+| Recovery after a PipeWire restart | ✓ | implemented, **not tested** | Engine exits on lost connection; systemd restarts it. Not tested, to avoid cutting the owner's live audio |
+| Recovery after sleep / resume | ✓ | implemented, **not tested** | Relies on re-linking; needs a real suspend test |
+| Installer (user-level, no root) | ✓ | **tested** (fake home) | `install.sh` / `uninstall.sh`; menu entry + icon |
+| Updates | ✓ | implemented | `update.sh`: pull, build, test, install, restart |
+| Bazzite compatibility | n/a | **tested** | Engine and GUI run natively on Bazzite 45 (host Qt 6.11.2); SELinux enforcing OK |
+| Flatpak package | n/a | planned (backlog) | |

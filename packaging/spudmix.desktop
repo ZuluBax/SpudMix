@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=SpudMix
+GenericName=Virtual Audio Mixer
+Comment=Mix and route all your audio: mics, apps, buses and effects
+Exec=@BINDIR@/spudmix
+Icon=spudmix
+Terminal=false
+Categories=AudioVideo;Audio;Mixer;
+Keywords=mixer;voicemeeter;audio;routing;pipewire;microphone;
+StartupWMClass=spudmix

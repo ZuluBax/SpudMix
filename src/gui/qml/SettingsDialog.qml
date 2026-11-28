@@ -29,6 +29,7 @@ Dialog {
         TabBar {
             id: tabs
             Layout.fillWidth: true
+            TabButton { text: qsTr("General") }
             TabButton { text: qsTr("Network audio (VBAN)") }
             TabButton { text: qsTr("Remote control") }
             TabButton { text: qsTr("MIDI") }
@@ -39,6 +40,47 @@ Dialog {
             currentIndex: tabs.currentIndex
             Layout.fillWidth: true
             Layout.fillHeight: true
+
+            // ---- General: profiles, engine ----
+            ColumnLayout {
+                Label { text: qsTr("Profiles"); color: Theme.accent; font.bold: true }
+                Hint { text: qsTr("Your current setup is saved automatically. Profiles let you keep several setups (e.g. Streaming, Gaming) and switch in one click.") }
+                RowLayout {
+                    TextField { id: profileName; placeholderText: qsTr("Profile name"); maximumLength: 40; Layout.fillWidth: true }
+                    Button {
+                        text: qsTr("Save current setup")
+                        enabled: profileName.text.trim() !== ""
+                        onClicked: { EngineClient.command({ cmd: "save_profile", name: profileName.text.trim() }); profileName.text = "" }
+                    }
+                }
+                ListView {
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 200
+                    clip: true
+                    model: EngineClient.profiles
+                    delegate: RowLayout {
+                        required property string modelData
+                        width: ListView.view.width
+                        Text { text: modelData; color: Theme.text; Layout.fillWidth: true; elide: Text.ElideRight }
+                        Button { text: qsTr("Load"); onClicked: EngineClient.command({ cmd: "load_profile", name: modelData }) }
+                        Button { text: qsTr("Delete"); onClicked: EngineClient.command({ cmd: "delete_profile", name: modelData }) }
+                    }
+                }
+                Label { text: qsTr("Audio engine"); color: Theme.accent; font.bold: true; Layout.topMargin: 12 }
+                Hint {
+                    text: qsTr("Version %1 · %2 · settings in %3")
+                          .arg(EngineClient.info.version ?? "?")
+                          .arg(EngineClient.info.service ? qsTr("running as a service (restarts itself if it crashes)") : qsTr("started by hand"))
+                          .arg(EngineClient.info.config_dir ?? "?")
+                }
+                Button {
+                    text: qsTr("Restart audio engine")
+                    enabled: EngineClient.info.service ?? false
+                    ToolTip.visible: hovered; ToolTip.text: qsTr("Like VoiceMeeter's 'Restart Audio Engine'. Sound stops for about 2 seconds.")
+                    onClicked: EngineClient.command({ cmd: "restart_engine" })
+                }
+                Item { Layout.fillHeight: true }
+            }
 
             // ---- VBAN ----
             ScrollView {

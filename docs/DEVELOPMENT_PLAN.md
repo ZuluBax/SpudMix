@@ -2,17 +2,20 @@
 
 ## Where we left off (2026-11-28)
 
-- **Stages 1–5 done** and pushed to GitHub.
-- Stage 5: script language, macro buttons, VBAN audio in/out + VBAN-TEXT, MIDI with learn,
-  token-protected remote API, Wayland global hotkeys (portal), settings files in
-  `~/.config/spudmix/` (crash-safe writes, mode 0600).
-- All tests pass, also under AddressSanitizer/UBSan (`scripts/asan-check.sh`).
+- **All six stages are done (version 0.6.0)** and pushed to GitHub.
+- All automated tests pass: 8 unit-test suites and 6 end-to-end tests on real PipeWire,
+  ALSA and sockets. Everything except the systemd test also passes under AddressSanitizer/UBSan.
+- **Not verified yet (needs a person or a risky action):**
+  1. Nobody has clicked through the GUI by hand (it's only been checked with screenshots and protocol tests).
+  2. KDE's hotkey dialog (needs a person to confirm).
+  3. Recovery after a PipeWire restart or sleep/resume (not tested, to avoid cutting live audio).
+  4. A 1-hour run with several devices (only 60 s so far).
 - **Known, not reproduced:** a one-off engine exit code 143 during Stage 3 testing (8 retries clean).
-- **Not yet done:** a person clicking through the GUI (incl. KDE's hotkey dialog); a 1-hour
-  multi-device run; mixer settings (gains, routes, devices) are not saved yet (Stage 6).
-- **Next action:** Stage 6 (profiles, autostart, recovery, packaging).
-- **Decided:** MIT licence, public repo at github.com/ZuluBax/SpudMix (2026-11-28). VBAN base
-  protocol confirmed "free to use AS IS" in VB-Audio's spec rev 13 (licensing section).
+- **Not installed on the owner's PC yet:** that needs their OK (`scripts/install.sh --autostart`).
+- **Backlog:** recorder/player, 6-band parametric bus EQ, shared FX send/return buses, LV2 inserts,
+  VBAN resampling, MIDI over VBAN, Flatpak, choosing the clock master device, bus modes.
+- **Decided:** MIT licence, public repo at github.com/ZuluBax/SpudMix (2026-11-28). The VBAN base
+  protocol is "free to use AS IS" (VB-Audio spec rev 13, licensing section).
 
 ## Stages
 
@@ -76,9 +79,14 @@ Meters move in real time (✅). CPU use under 5% (✅ engine <1%, GUI ~1% of one
 8. ✅ `stage5_test.py` end to end (network loopback, real ALSA, real sockets), all under ASan
 9. ⬜ Backlog: recorder/player, VBAN resampling, MIDI over VBAN, LED feedback to controllers
 
-### Stage 6 – Final application
-Profiles, systemd user service, device recovery after sleep, packaging
-(Flatpak and/or RPM/OCI-friendly), update path, full Bazzite test pass.
+### Stage 6 – Final application (done)
+1. ✅ ProfileManager: auto-saved session + named profiles (validated on load)
+2. ✅ systemd user service (Restart=always), `--service` flag, `restart_engine`, `engine_info`
+3. ✅ `install.sh` / `uninstall.sh` / `update.sh` (user-level, no root), menu entry, icon
+4. ✅ Crash recovery test via a transient unit (`service_test.sh`)
+5. ✅ Bazzite check: host Qt 6.11.2 runs the GUI natively; SELinux enforcing is fine
+6. ✅ GUI General tab: profiles, engine info, restart
+7. ⬜ Person-in-the-loop checks listed under "Where we left off"
 
 ## Risks
 

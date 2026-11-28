@@ -86,6 +86,16 @@ void EngineClient::handleMessage(const QJsonObject& message) {
         macros_ = message.value("macros").toArray().toVariantList();
         emit macrosChanged();
     }
+    if (message.contains("profiles")) {
+        profiles_ = message.value("profiles").toArray().toVariantList();
+        emit settingsChanged();
+    }
+    if (id == "info") {
+        info_ = message.toVariantMap();
+        emit settingsChanged();
+        return;
+    }
+    if (event == "profiles" || id == "profiles") return;
     // Replies to settings requests are routed by the "id" we sent.
     if (id == "vban" || event == "vban") {
         if (id == "vban") vban_ = message.toVariantMap();
@@ -178,6 +188,8 @@ void EngineClient::refreshSettings() {
     send({{"cmd", "get_vban"}, {"id", "vban"}});
     send({{"cmd", "get_remote"}, {"id", "remote"}});
     send({{"cmd", "get_midi"}, {"id", "midi"}});
+    send({{"cmd", "list_profiles"}, {"id", "profiles"}});
+    send({{"cmd", "engine_info"}, {"id", "info"}});
 }
 
 void EngineClient::setStripEq(int strip, const QString& band, double db) {

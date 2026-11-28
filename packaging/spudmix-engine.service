@@ -1,0 +1,20 @@
+# SpudMix audio engine as a systemd *user* service (no root needed).
+# Installed by scripts/install.sh into ~/.config/systemd/user/.
+[Unit]
+Description=SpudMix audio engine (virtual audio mixer)
+Documentation=https://github.com/ZuluBax/SpudMix
+# Needs the user's PipeWire. If PipeWire restarts, the engine loses its
+# connection, exits, and systemd starts it again (Restart=always).
+After=pipewire.service wireplumber.service
+Wants=pipewire.service
+
+[Service]
+Type=simple
+ExecStart=%h/.local/bin/spudmix-engine --quiet --service
+Restart=always
+RestartSec=2
+# Real-time audio priority comes from PipeWire (via RTKit); nothing extra needed.
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=default.target

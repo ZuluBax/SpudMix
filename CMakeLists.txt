@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(SpudMix VERSION 0.1.0 LANGUAGES CXX)
+project(SpudMix VERSION 0.6.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -20,6 +20,7 @@ find_package(PkgConfig REQUIRED)
 pkg_check_modules(PIPEWIRE REQUIRED IMPORTED_TARGET libpipewire-0.3>=1.0)
 pkg_check_modules(ALSA REQUIRED IMPORTED_TARGET alsa)
 
+add_compile_definitions(SPUDMIX_VERSION="${PROJECT_VERSION}")
 add_compile_options(-Wall -Wextra -Wpedantic -Wshadow -Wconversion -Wno-sign-conversion)
 
 find_package(nlohmann_json 3.10 REQUIRED)
@@ -36,7 +37,7 @@ target_link_libraries(spudmix_core PUBLIC spudmix_effects)
 
 # Control protocol (pure, no sockets).
 add_library(spudmix_api STATIC src/api/CommandHandler.cpp src/api/Script.cpp
-  src/configuration/SettingsStore.cpp src/macros/Macros.cpp)
+  src/configuration/SettingsStore.cpp src/configuration/Profiles.cpp src/macros/Macros.cpp)
 target_link_libraries(spudmix_api PUBLIC spudmix_core nlohmann_json::nlohmann_json)
 
 # PipeWire integration.
@@ -85,6 +86,9 @@ if(BUILD_TESTING)
   target_link_libraries(test_midi PRIVATE spudmix_pw)
   target_compile_options(test_midi PRIVATE -Wno-pedantic)
   add_test(NAME midi COMMAND test_midi)
+  add_executable(test_profiles tests/test_profiles.cpp)
+  target_link_libraries(test_profiles PRIVATE spudmix_api)
+  add_test(NAME profiles COMMAND test_profiles)
 endif()
 
 install(TARGETS spudmix-engine RUNTIME DESTINATION bin)

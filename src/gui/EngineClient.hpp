@@ -30,6 +30,8 @@ class EngineClient : public QObject {
     Q_PROPERTY(QVariantMap vban READ vban NOTIFY settingsChanged)
     Q_PROPERTY(QVariantMap remote READ remote NOTIFY settingsChanged)
     Q_PROPERTY(QVariantMap midi READ midi NOTIFY settingsChanged)
+    Q_PROPERTY(QVariantList profiles READ profiles NOTIFY settingsChanged)
+    Q_PROPERTY(QVariantMap info READ info NOTIFY settingsChanged)
 
 public:
     explicit EngineClient(QObject* parent = nullptr);
@@ -48,6 +50,8 @@ public:
     [[nodiscard]] QVariantMap vban() const { return vban_; }
     [[nodiscard]] QVariantMap remote() const { return remote_; }
     [[nodiscard]] QVariantMap midi() const { return midi_; }
+    [[nodiscard]] QVariantList profiles() const { return profiles_; }
+    [[nodiscard]] QVariantMap info() const { return info_; }
 
     Q_INVOKABLE void setStripGain(int strip, double db);
     Q_INVOKABLE void setStripMute(int strip, bool on);
@@ -101,4 +105,6 @@ private:
     QVariantMap vban_;
     QVariantMap remote_;
     QVariantMap midi_;
+    QVariantList profiles_;
+    QVariantMap info_;
 };

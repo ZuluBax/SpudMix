@@ -11,6 +11,7 @@
 #include "api/ControlServer.hpp"
 #include "api/RemoteApi.hpp"
 #include "api/Script.hpp"
+#include "configuration/Profiles.hpp"
 #include "configuration/SettingsStore.hpp"
 #include "macros/Macros.hpp"
 #include "midi/Midi.hpp"
@@ -50,12 +51,14 @@ constexpr int kVirtualStrips = 3;
 constexpr int kHardwareBuses = 5;
 constexpr int kVirtualBuses = 3;
 constexpr int kDeviceCheckTicks = 15;  // re-check the device list twice a second
+constexpr int kSessionSaveTicks = 60;  // auto-save the mixer setup every 2 s if it changed
 constexpr int kTicksPerSecond = 30;  // meter rate for the GUI
 constexpr int kConsoleEveryTicks = 8;
 
 struct Options {
     bool list = false;
     bool quiet = false;
+    bool service = false;  // started by our systemd unit (which restarts us)
     std::string hwIn;
     std::string a1;
     int seconds = 0;  // 0 = run until Ctrl+C
@@ -69,6 +72,8 @@ void printUsage() {
         "  --a1 NODE         Hardware output device for bus A1\n"
         "  --seconds N       Stop after N seconds (default: run until Ctrl+C)\n"
         "  --quiet           Do not print level meters\n"
+        "  --version         Show the version\n"
+        "  --service         Started by the SpudMix systemd unit (enables restart_engine)\n"
         "  --help            Show this help\n"
         "\n"
         "Creates virtual inputs \"SpudMix V1..V3\" (play app audio into them) and\n"
@@ -86,6 +91,8 @@ std::optional<Options> parseArgs(int argc, char** argv) {
             opt.list = true;
         } else if (arg == "--quiet") {
             opt.quiet = true;
+        } else if (arg == "--service") {
+            opt.service = true;
         } else if (arg == "--hw-in" || arg == "--a1" || arg == "--seconds") {
             const char* value = next();
             if (value == nullptr || *value == '\0') {
@@ -103,6 +110,9 @@ std::optional<Options> parseArgs(int argc, char** argv) {
                 }
                 opt.seconds = static_cast<int>(n);
             }
+        } else if (arg == "--version") {
+            std::printf("spudmix-engine %s\n", SPUDMIX_VERSION);
+            std::exit(0);
         } else if (arg == "--help" || arg == "-h") {
             printUsage();
             std::exit(0);
@@ -141,12 +151,17 @@ struct App {
     std::unique_ptr<VbanManager> vban;
     std::unique_ptr<MidiManager> midi;
     std::unique_ptr<RemoteApi> remote;
+    std::unique_ptr<ProfileManager> profiles;
+    std::unique_ptr<CommandExtension> engineCommands;
+    bool restartRequested = false;
     std::vector<std::string> stripNames;
     std::vector<std::string> busNames;
     std::vector<float> consoleStripDb;  // loudest level since the last console line
     std::vector<float> consoleBusDb;
 
     ~App() {
+        if (profiles) profiles->saveSessionIfChanged();  // keep the latest setup
+        profiles.reset();
         remote.reset();  // network clients first
         control.reset();
         if (engine) engine->setTap(nullptr);
@@ -167,6 +182,37 @@ struct App {
         if (context != nullptr) pw_context_destroy(context);
         if (loop != nullptr) pw_main_loop_destroy(loop);
     }
+};
+
+// Engine-level commands: version/info and "restart the audio engine".
+// A restart works by exiting cleanly; systemd (Restart=always) starts us again.
+class EngineCommands final : public CommandExtension {
+public:
+    explicit EngineCommands(App& app) : app_(app) {}
+    std::optional<CommandResult> handle(const std::string& cmd, const nlohmann::json& /*request*/) override {
+        // An explicit flag from our unit file. (INVOCATION_ID is not reliable: any program
+        // started from a terminal inside a systemd-managed session inherits it.)
+        const bool service = app_.opt.service;
+        if (cmd == "engine_info") {
+            return CommandResult{{{"ok", true}, {"version", SPUDMIX_VERSION}, {"service", service},
+                                  {"config_dir", app_.store->directory()}}, false, std::nullopt, std::nullopt};
+        }
+        if (cmd != "restart_engine") return std::nullopt;
+        if (!service) {
+            throw std::invalid_argument("SpudMix is not running as a service, so it cannot restart itself "
+                                        "(install it with scripts/install.sh, or restart it by hand)");
+        }
+        app_.restartRequested = true;
+        // Quit shortly after replying, so the reply reaches the caller first.
+        spa_source* t = pw_loop_add_timer(pw_main_loop_get_loop(app_.loop),
+                                          [](void* d, std::uint64_t) { pw_main_loop_quit(static_cast<App*>(d)->loop); }, &app_);
+        timespec soon{0, 200'000'000};
+        pw_loop_update_timer(pw_main_loop_get_loop(app_.loop), t, &soon, nullptr, false);
+        return CommandResult{{{"ok", true}, {"restarting", true}}, false, std::nullopt, std::nullopt};
+    }
+
+private:
+    App& app_;
 };
 
 void onCoreDone(void* data, std::uint32_t id, int seq) {
@@ -220,6 +266,8 @@ void onTimer(void* data, std::uint64_t /*expirations*/) {
             }
         }
     }
+
+    if (app->elapsedTicks % kSessionSaveTicks == 0 && app->profiles) app->profiles->saveSessionIfChanged();
 
     // Tell GUIs when devices are plugged in or removed.
     if (app->elapsedTicks % kDeviceCheckTicks == 0) {
@@ -366,8 +414,6 @@ int run(App& app) {
     app.routing = std::make_unique<EngineRouting>(*app.links, *app.graph, EngineNode::kNodeName,
                                                   app.stripNames, app.busNames);
     app.commands->setRouter(app.routing.get());
-    if (!app.opt.hwIn.empty()) app.commands->assignStripDevice(0, app.opt.hwIn);
-    if (!app.opt.a1.empty()) app.commands->assignBusDevice(busA1, app.opt.a1);
     app.graph->setOnChange([&app] { app.links->reconcile(); });
 
     // Stage 5 features. Each adds its own commands to the control protocol.
@@ -385,6 +431,15 @@ int run(App& app) {
     app.commands->addExtension(app.midi.get());
     app.remote = std::make_unique<RemoteApi>(loop, *app.commands, *app.control, *app.store);
     app.commands->addExtension(app.remote.get());
+
+    // Stage 6: restore the last setup, then apply any command-line overrides.
+    app.profiles = std::make_unique<ProfileManager>(*app.commands, *app.store);
+    app.commands->addExtension(app.profiles.get());
+    app.engineCommands = std::make_unique<EngineCommands>(app);
+    app.commands->addExtension(app.engineCommands.get());
+    app.profiles->restoreSession();
+    if (!app.opt.hwIn.empty()) app.commands->assignStripDevice(0, app.opt.hwIn);
+    if (!app.opt.a1.empty()) app.commands->assignBusDevice(busA1, app.opt.a1);
 
     spa_source* timer = pw_loop_add_timer(loop, &onTimer, &app);
     timespec interval{0, 1'000'000'000 / kTicksPerSecond};

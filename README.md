@@ -24,7 +24,8 @@ mixer that doesn't run on Linux.
 
 ## Status
 
-🚧 **Early development, not ready for everyday use yet.**
+🧪 **Version 0.6.0: all six planned stages are built and pass automated tests. It hasn't had
+much real-world use yet, so expect rough edges and please report problems.**
 
 | Stage | What | Status |
 |-------|------|--------|
@@ -33,7 +34,7 @@ mixer that doesn't run on Linux.
 | 3 | Full layout: 8 inputs, 8 buses (A1–A5, B1–B3), pick devices live | ✅ Done |
 | 4 | Effects: EQ, compressor, gate, noise suppression, limiter, reverb, delay | ✅ Done |
 | 5 | VBAN network audio, macro buttons, MIDI, remote API, hotkeys | ✅ Done |
-| 6 | Profiles, autostart, device recovery, installer | Planned |
+| 6 | Profiles, autostart, crash recovery, installer and updates | ✅ Done |
 
 Every target feature and its status: [docs/FEATURE_CHECKLIST.md](docs/FEATURE_CHECKLIST.md)
 
@@ -46,6 +47,8 @@ Every target feature and its status: [docs/FEATURE_CHECKLIST.md](docs/FEATURE_CH
 - Send any input to any combination of buses, each with its own fader, mute and solo.
 - A mixer window with device pickers, faders, live meters and routing buttons.
 - Devices that are unplugged and plugged back in are reconnected automatically.
+- **Profiles:** your setup is saved automatically, and you can keep named setups (Streaming,
+  Gaming...). The engine runs as a background service that restarts itself if it ever crashes.
 - **Effects** per input: noise suppression (RNNoise), noise gate, 3-band EQ, compressor,
   echo and reverb. Per bus: EQ and a **limiter that is on by default**, so nothing can
   get dangerously loud.
@@ -69,6 +72,16 @@ mixer window ◄─────────── private control socket ──�
 - The mixer window is a separate program. Closing it never cuts your audio.
 - Details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
 
+## Install
+
+```bash
+git clone https://github.com/ZuluBax/SpudMix.git && cd SpudMix
+./scripts/build.sh && ./scripts/install.sh --autostart
+```
+
+This is a user-level install, with no root needed (it works on Bazzite and other immutable systems). Details,
+updates and uninstalling: [docs/INSTALLATION.md](docs/INSTALLATION.md).
+
 ## Building from source
 
 Requirements: Linux with **PipeWire 1.0+**, CMake, a C++20 compiler, Qt 6.5+ and nlohmann/json.
@@ -90,6 +103,7 @@ python3 -I tests/integration/control_test.py        # control commands really ch
 python3 -I tests/integration/routing_test.py        # 8x8 routing, device switching, replug
 python3 -I tests/integration/effects_test.py        # effects change the real audio as intended
 python3 -I tests/integration/stage5_test.py         # macros, VBAN, MIDI, remote API end to end
+./tests/integration/service_test.sh                 # crash recovery under systemd
 ./scripts/asan-check.sh                             # all tests with memory-error detection
 ```
 
