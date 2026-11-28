@@ -9,6 +9,12 @@
 // Run `spudmix-engine --help` for usage.
 #include "api/CommandHandler.hpp"
 #include "api/ControlServer.hpp"
+#include "api/RemoteApi.hpp"
+#include "api/Script.hpp"
+#include "configuration/SettingsStore.hpp"
+#include "macros/Macros.hpp"
+#include "midi/Midi.hpp"
+#include "network/Vban.hpp"
 #include "audio/EngineNode.hpp"
 #include "audio/MixerCore.hpp"
 #include "devices/GraphRegistry.hpp"
@@ -129,13 +135,26 @@ struct App {
     std::unique_ptr<LinkManager> links;
     std::unique_ptr<CommandHandler> commands;
     std::unique_ptr<ControlServer> control;
+    std::unique_ptr<SettingsStore> store;
+    std::unique_ptr<ScriptRunner> script;
+    std::unique_ptr<MacroManager> macros;
+    std::unique_ptr<VbanManager> vban;
+    std::unique_ptr<MidiManager> midi;
+    std::unique_ptr<RemoteApi> remote;
     std::vector<std::string> stripNames;
     std::vector<std::string> busNames;
     std::vector<float> consoleStripDb;  // loudest level since the last console line
     std::vector<float> consoleBusDb;
 
     ~App() {
+        remote.reset();  // network clients first
         control.reset();
+        if (engine) engine->setTap(nullptr);
+        engine.reset();  // stops the RT thread before VBAN's rings go away
+        midi.reset();
+        vban.reset();
+        macros.reset();
+        script.reset();
         links.reset();
         engine.reset();
         routing.reset();
@@ -214,6 +233,7 @@ void onTimer(void* data, std::uint64_t /*expirations*/) {
     // The only reader of the mixer's peak meters; everyone else gets this snapshot.
     const nlohmann::json meters = app->commands->takeMeters();
     app->control->sendMeters(meters);
+    if (ControlServer* remote = app->remote ? app->remote->server() : nullptr) remote->sendMeters(meters);
     for (std::size_t s = 0; s < app->consoleStripDb.size(); ++s) {
         app->consoleStripDb[s] = std::max(app->consoleStripDb[s], loudest(meters["strips"][s]));
     }
@@ -349,6 +369,22 @@ int run(App& app) {
     if (!app.opt.hwIn.empty()) app.commands->assignStripDevice(0, app.opt.hwIn);
     if (!app.opt.a1.empty()) app.commands->assignBusDevice(busA1, app.opt.a1);
     app.graph->setOnChange([&app] { app.links->reconcile(); });
+
+    // Stage 5 features. Each adds its own commands to the control protocol.
+    app.store = std::make_unique<SettingsStore>(SettingsStore::defaultDirectory());
+    app.script = std::make_unique<ScriptRunner>(*app.commands);
+    app.macros = std::make_unique<MacroManager>(*app.script, *app.store);
+    app.commands->addExtension(app.macros.get());
+    app.vban = std::make_unique<VbanManager>(loop, *app.script, *app.store, app.stripNames, app.busNames);
+    app.vban->setOnStateChanged([&app] { app.control->broadcastState(); });
+    app.commands->addExtension(app.vban.get());
+    app.engine->setTap(app.vban.get());
+    app.midi = std::make_unique<MidiManager>(loop, *app.script, *app.macros, *app.store);
+    app.midi->setOnStateChanged([&app] { app.control->broadcastState(); });
+    app.midi->setBroadcast([&app](const nlohmann::json& e) { app.control->broadcast(e); });
+    app.commands->addExtension(app.midi.get());
+    app.remote = std::make_unique<RemoteApi>(loop, *app.commands, *app.control, *app.store);
+    app.commands->addExtension(app.remote.get());
 
     spa_source* timer = pw_loop_add_timer(loop, &onTimer, &app);
     timespec interval{0, 1'000'000'000 / kTicksPerSecond};

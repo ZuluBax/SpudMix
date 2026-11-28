@@ -44,6 +44,8 @@ void EngineClient::onConnected() {
     buffer_.clear();
     send({{"cmd", "get_state"}});
     send({{"cmd", "list_devices"}});
+    send({{"cmd", "list_macros"}, {"id", "macros"}});
+    refreshSettings();
     send({{"cmd", "subscribe"}, {"meters", true}});
     emit connectedChanged();
 }
@@ -79,6 +81,30 @@ void EngineClient::onReadyRead() {
 
 void EngineClient::handleMessage(const QJsonObject& message) {
     const QString event = message.value("event").toString();
+    const QString id = message.value("id").toString();
+    if (message.contains("macros")) {
+        macros_ = message.value("macros").toArray().toVariantList();
+        emit macrosChanged();
+    }
+    // Replies to settings requests are routed by the "id" we sent.
+    if (id == "vban" || event == "vban") {
+        if (id == "vban") vban_ = message.toVariantMap();
+        else send({{"cmd", "get_vban"}, {"id", "vban"}});
+        emit settingsChanged();
+    } else if (id == "remote") {
+        remote_ = message.toVariantMap();
+        emit settingsChanged();
+    } else if (id == "midi" || event == "midi") {
+        if (id == "midi") midi_ = message.toVariantMap();
+        else send({{"cmd", "get_midi"}, {"id", "midi"}});
+        emit settingsChanged();
+    }
+    if (message.value("ok").toBool(true) == false) {
+        lastError_ = message.value("error").toString();
+        emit lastErrorChanged();
+        if (!id.isEmpty()) return;
+    }
+    if (event == "macros" || id == "macros" || id == "vban" || id == "remote" || id == "midi") return;
     if (event == "meters") {
         stripMeters_ = message.value("strips").toArray().toVariantList();
         busMeters_ = message.value("buses").toArray().toVariantList();
@@ -135,6 +161,25 @@ void EngineClient::setStripDevice(int strip, const QString& device) {
 void EngineClient::setBusDevice(int bus, const QString& device) {
     send({{"cmd", "set_device"}, {"bus", bus}, {"device", device}});
 }
+void EngineClient::command(const QVariantMap& request) {
+    QJsonObject req = QJsonObject::fromVariantMap(request);
+    const QString cmd = req.value("cmd").toString();
+    // Settings changes reply with the new settings: route them like a refresh.
+    if (cmd == "set_vban") req["id"] = "vban";
+    else if (cmd == "set_remote" || cmd == "get_remote") req["id"] = "remote";
+    else if (cmd == "get_midi") req["id"] = "midi";
+    lastError_.clear();
+    emit lastErrorChanged();
+    send(req);
+    if (cmd == "set_vban") send({{"cmd", "get_vban"}, {"id", "vban"}});
+}
+
+void EngineClient::refreshSettings() {
+    send({{"cmd", "get_vban"}, {"id", "vban"}});
+    send({{"cmd", "get_remote"}, {"id", "remote"}});
+    send({{"cmd", "get_midi"}, {"id", "midi"}});
+}
+
 void EngineClient::setStripEq(int strip, const QString& band, double db) {
     send({{"cmd", "set_strip"}, {"strip", strip}, {"eq", QJsonObject{{band, db}}}});
 }

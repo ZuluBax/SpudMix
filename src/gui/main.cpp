@@ -21,12 +21,14 @@ int main(int argc, char* argv[]) {
     parser.addOption(screenshot);
     const QCommandLineOption openFx("open-fx", "Open the effects panel of a strip/bus on start (QA).", "name");
     parser.addOption(openFx);
+    const QCommandLineOption openSettings("open-settings", "Open the settings window on start (QA).");
+    parser.addOption(openSettings);
     parser.process(app);
 
     QQmlApplicationEngine engine;
     QObject::connect(&engine, &QQmlApplicationEngine::objectCreationFailed, &app,
                      [] { QCoreApplication::exit(1); }, Qt::QueuedConnection);
-    engine.setInitialProperties({{"openFxFor", parser.value(openFx)}});
+    engine.setInitialProperties({{"openFxFor", parser.value(openFx)}, {"openSettings", parser.isSet(openSettings)}});
     engine.loadFromModule("SpudMix", "Main");
 
     if (parser.isSet(screenshot) && !engine.rootObjects().isEmpty()) {

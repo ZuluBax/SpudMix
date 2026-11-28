@@ -26,6 +26,10 @@ class EngineClient : public QObject {
     Q_PROPERTY(QVariantList inputDevices READ inputDevices NOTIFY devicesChanged)
     Q_PROPERTY(QVariantList outputDevices READ outputDevices NOTIFY devicesChanged)
     Q_PROPERTY(bool denoiseAvailable READ denoiseAvailable NOTIFY stateChanged)
+    Q_PROPERTY(QVariantList macros READ macros NOTIFY macrosChanged)
+    Q_PROPERTY(QVariantMap vban READ vban NOTIFY settingsChanged)
+    Q_PROPERTY(QVariantMap remote READ remote NOTIFY settingsChanged)
+    Q_PROPERTY(QVariantMap midi READ midi NOTIFY settingsChanged)
 
 public:
     explicit EngineClient(QObject* parent = nullptr);
@@ -40,6 +44,10 @@ public:
     [[nodiscard]] QVariantList inputDevices() const { return inputDevices_; }
     [[nodiscard]] QVariantList outputDevices() const { return outputDevices_; }
     [[nodiscard]] bool denoiseAvailable() const { return denoiseAvailable_; }
+    [[nodiscard]] QVariantList macros() const { return macros_; }
+    [[nodiscard]] QVariantMap vban() const { return vban_; }
+    [[nodiscard]] QVariantMap remote() const { return remote_; }
+    [[nodiscard]] QVariantMap midi() const { return midi_; }
 
     Q_INVOKABLE void setStripGain(int strip, double db);
     Q_INVOKABLE void setStripMute(int strip, bool on);
@@ -53,6 +61,9 @@ public:
     Q_INVOKABLE void setStripFx(int strip, const QString& effect, double amount);
     Q_INVOKABLE void setBusEq(int bus, const QString& band, double db);
     Q_INVOKABLE void setBusLimiter(int bus, bool on);
+    // Generic command (macros, VBAN, MIDI, remote). Errors appear in lastError.
+    Q_INVOKABLE void command(const QVariantMap& request);
+    Q_INVOKABLE void refreshSettings();  // re-reads VBAN, remote and MIDI settings
 
     static QString socketPath();
 
@@ -62,6 +73,8 @@ signals:
     void metersChanged();
     void lastErrorChanged();
     void devicesChanged();
+    void macrosChanged();
+    void settingsChanged();
 
 private:
     void tryConnect();
@@ -84,4 +97,8 @@ private:
     QVariantList inputDevices_;
     QVariantList outputDevices_;
     bool denoiseAvailable_ = false;
+    QVariantList macros_;
+    QVariantMap vban_;
+    QVariantMap remote_;
+    QVariantMap midi_;
 };

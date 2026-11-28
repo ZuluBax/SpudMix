@@ -12,7 +12,9 @@
 #include <pipewire/pipewire.h>
 
 #include <map>
+#include <set>
 #include <string>
+#include <vector>
 
 namespace spudmix {
 
@@ -22,8 +24,19 @@ public:
     static constexpr std::size_t kMaxLineBytes = 64 * 1024;
     static constexpr std::size_t kMaxQueuedBytes = 1024 * 1024;
 
-    // Throws std::runtime_error (e.g. "SpudMix engine is already running").
+    // Local Unix socket. Throws std::runtime_error (e.g. "SpudMix engine is already running").
     ControlServer(pw_loop* loop, CommandHandler& handler, std::string socketPath);
+
+    // Network (TCP) server for the remote API. Every client must first send
+    // {"cmd":"auth","token":"..."}; `blocked` commands are refused (e.g. the
+    // ones that would reveal or change the token).
+    struct TcpOptions {
+        std::string bindAddress;  // IPv4, e.g. "127.0.0.1" or "0.0.0.0"
+        std::uint16_t port = 0;
+        std::string token;
+        std::set<std::string> blocked;
+    };
+    ControlServer(pw_loop* loop, CommandHandler& handler, const TcpOptions& tcp);
     ~ControlServer();
     ControlServer(const ControlServer&) = delete;
     ControlServer& operator=(const ControlServer&) = delete;
@@ -33,7 +46,11 @@ public:
     [[nodiscard]] std::size_t clientCount() const { return clients_.size(); }
 
     void broadcastState();
-    void broadcast(const nlohmann::json& event);  // to every client
+    void broadcast(const nlohmann::json& event);  // to every client, here and on peers
+    // Peers receive this server's broadcasts (so the GUI sees remote changes).
+    void addPeer(ControlServer* peer) { peers_.push_back(peer); }
+    void removePeer(ControlServer* peer) { std::erase(peers_, peer); }
+    [[nodiscard]] std::uint16_t boundPort() const { return boundPort_; }
     void sendMeters(const nlohmann::json& meters);  // to subscribed clients only
 
 private:
@@ -42,7 +59,11 @@ private:
         std::string in;
         std::string out;
         bool meters = false;
+        bool authed = false;
+        int authFailures = 0;
     };
+    void broadcastLocal(const std::string& line);
+    bool authorise(int fd, Client& client, const std::string& line);  // false = line consumed
 
     static void onAccept(void* data, int fd, std::uint32_t mask);
     static void onClient(void* data, int fd, std::uint32_t mask);
@@ -57,6 +78,12 @@ private:
     int listenFd_ = -1;
     spa_source* listenSource_ = nullptr;
     std::map<int, Client> clients_;
+    bool tcp_ = false;
+    std::string token_;
+    std::set<std::string> blocked_;
+    std::size_t maxClients_ = kMaxClients;
+    std::uint16_t boundPort_ = 0;
+    std::vector<ControlServer*> peers_;
 };
 
 }  // namespace spudmix

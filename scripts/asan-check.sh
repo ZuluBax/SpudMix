@@ -14,6 +14,7 @@ distrobox enter spudmix-dev -- bash -c "
   python3 -I '$SRC/tests/integration/control_test.py' '$A/spudmix-engine'
   python3 -I '$SRC/tests/integration/routing_test.py' '$A/spudmix-engine'
   python3 -I '$SRC/tests/integration/effects_test.py' '$A/spudmix-engine'
+  python3 -I '$SRC/tests/integration/stage5_test.py' '$A/spudmix-engine'
   '$SRC/tests/integration/passthrough_test.sh' '$A/spudmix-engine'
 "
 echo "ASan/UBSan check passed."

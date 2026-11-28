@@ -55,12 +55,14 @@ PipeWire-based desktops, with Bazzite as the first target.
 | `src/routing/` | `LinkManager` | 1 ✅ | Named desired wires; re-created when devices reappear, torn down when replaced |
 | `src/routing/` | `EngineRouting` | 3 ✅ | `DeviceRouter` implementation: lists devices, wires H strips / A buses to chosen devices |
 | `src/effects/` | `Dsp.hpp`, `ChannelFx`, `Denoiser` | 4 ✅ | Biquad EQ, gate, compressor, limiter, delay, Freeverb; RNNoise denoiser via dlopen; strip and bus chains with atomic settings |
-| `src/network/` | VBAN | 5 | UDP audio streams in and out, VBAN-Text |
-| `src/midi/` | MIDI | 5 | MIDI controller mapping (ALSA sequencer or PipeWire MIDI) |
-| `src/macros/` | Macro buttons | 5 | Scriptable buttons that send control commands |
+| `src/network/` | `VbanManager`, `VbanPacket`, `SpscRing` | 5 ✅ | VBAN out/in via lock-free rings + sender thread; strict packet codec; VBAN-TEXT |
+| `src/midi/` | `MidiManager` | 5 ✅ | ALSA sequencer client, hot-plug auto-connect, learn, mappings |
+| `src/macros/` | `MacroManager` | 5 ✅ | Push/toggle macro buttons running scripts |
+| `src/api/` | `Script`, `RemoteApi` | 5 ✅ | Shared command language; token-protected TCP control server |
+| `src/gui/` | `Hotkeys` | 5 ✅ | Wayland global shortcuts via the desktop portal |
 | `src/api/` | `CommandHandler` | 2 ✅ | Validates and applies control commands (no sockets, unit-tested) |
 | `src/api/` | `ControlServer` | 2 ✅ | Private Unix socket on the main loop; single-instance lock; meter streaming |
-| `src/configuration/` | Profiles | 6 | JSON settings in `~/.config/spudmix/` |
+| `src/configuration/` | `SettingsStore` | 5 ✅ / 6 | Crash-safe JSON files in `~/.config/spudmix/` (0600); profiles in Stage 6 |
 | `src/gui/` | Qt 6 / QML app | 2 ✅ | `EngineClient` (socket, auto-reconnect) + QML strips, faders, meters, buttons |
 
 ## 4. Real-time rules (must never be broken)

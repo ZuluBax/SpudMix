@@ -3,7 +3,7 @@
 Status values: **planned** · **in development** · **implemented** · **tested**
 ("tested" means it has been verified on real hardware or a real PipeWire graph.)
 
-Last updated: 2026-11-28 (Stage 4 complete)
+Last updated: 2026-11-28 (Stage 5 complete)
 
 ## Audio foundation (Stage 1)
 
@@ -76,16 +76,18 @@ Last updated: 2026-11-28 (Stage 4 complete)
 
 ## Advanced (Stage 5)
 
-| Feature | Potato | Status |
-|---------|--------|--------|
-| VBAN audio in (8 streams) | ✓ | planned (licence to verify) |
-| VBAN audio out (8 streams) | ✓ | planned |
-| VBAN-Text remote commands | ✓ | planned |
-| Macro buttons (up to 80, toggle or push) | ✓ | planned |
-| MIDI controller mapping | ✓ | planned |
-| Remote control API | ✓ | planned |
-| Global hotkeys (Wayland portal) | ✓ | planned |
-| Recorder / player (cassette) | ✓ | planned |
+| Feature | Potato | Status | Notes |
+|---------|--------|--------|-------|
+| VBAN audio out (up to 8 streams) | ✓ | **tested** | 16-bit PCM, 256-sample packets; loopback test at exact level |
+| VBAN audio in (up to 8 streams, into any strip) | ✓ | **tested** | Jitter buffer 3×256; same sample rate only (no resampling yet) |
+| VBAN-TEXT remote commands | ✓ | **tested** | Allowed sender IP required; 300 malformed packets survived |
+| Macro buttons (up to 80, push or toggle) | ✓ | **tested** | Script language; saved in macros.json; GUI bar + editor |
+| MIDI controller mapping + MIDI learn | ✓ | **tested** | ALSA sequencer; real CC messages via `aseqsend` |
+| Remote control API | ✓ | **tested** | TCP + 128-bit token, off by default, token never readable remotely |
+| Global hotkeys (Wayland portal) | ✓ | implemented | KDE GlobalShortcuts portal v2 present; binding needs a person to click KDE's dialog |
+| Script language (VoiceMeeter-style) | ✓ | **tested** | `Strip[H1].Mute = toggle; Bus[A1].Gain += 3` |
+| Recorder / player (cassette) | ✓ | planned (backlog) | |
+| VBAN sample-rate conversion, MIDI over VBAN | ✓ | planned (backlog) | |
 
 ## Final application (Stage 6)
 

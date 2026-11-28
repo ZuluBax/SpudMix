@@ -7,6 +7,7 @@
 // Port naming: "<strip>_in_FL"/"_FR" for each strip, "<bus>_out_FL"/"_FR" per bus.
 #pragma once
 
+#include "audio/AudioTap.hpp"
 #include "audio/MixerCore.hpp"
 
 #include <pipewire/filter.h>
@@ -30,6 +31,8 @@ public:
 
     [[nodiscard]] bool streaming() const { return state_ == PW_FILTER_STATE_STREAMING; }
     [[nodiscard]] const std::string& lastError() const { return error_; }
+    // Set before audio starts flowing (or while it is safe); read by the RT thread.
+    void setTap(AudioTap* tap) { tap_.store(tap); }
 
 private:
     static const pw_filter_events kEvents;
@@ -53,6 +56,8 @@ private:
     // still mixed and its meter still works. Sized for PipeWire's largest quantum.
     static constexpr std::uint32_t kScratchFrames = 8192;
     std::vector<std::vector<float>> scratch_;
+    std::vector<std::vector<float>> inScratch_;  // writable copies of strip inputs (for taps)
+    std::atomic<AudioTap*> tap_{nullptr};
 };
 
 }  // namespace spudmix

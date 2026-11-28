@@ -32,7 +32,7 @@ mixer that doesn't run on Linux.
 | 2 | Mixer window: faders, meters, mute/solo, routing buttons | ✅ Done |
 | 3 | Full layout: 8 inputs, 8 buses (A1–A5, B1–B3), pick devices live | ✅ Done |
 | 4 | Effects: EQ, compressor, gate, noise suppression, limiter, reverb, delay | ✅ Done |
-| 5 | VBAN network audio, macro buttons, MIDI, remote API, hotkeys | Planned |
+| 5 | VBAN network audio, macro buttons, MIDI, remote API, hotkeys | ✅ Done |
 | 6 | Profiles, autostart, device recovery, installer | Planned |
 
 Every target feature and its status: [docs/FEATURE_CHECKLIST.md](docs/FEATURE_CHECKLIST.md)
@@ -49,6 +49,10 @@ Every target feature and its status: [docs/FEATURE_CHECKLIST.md](docs/FEATURE_CH
 - **Effects** per input: noise suppression (RNNoise), noise gate, 3-band EQ, compressor,
   echo and reverb. Per bus: EQ and a **limiter that is on by default**, so nothing can
   get dangerously loud.
+- **Macro buttons** (push-to-talk, mute toggles, volume steps...), **MIDI controllers** with
+  "MIDI learn", **global hotkeys** (via your desktop), **VBAN** network audio to and from other
+  PCs (VoiceMeeter-compatible), and an optional **token-protected remote API**. All network
+  features are off until you switch them on.
 - If the engine stops or crashes, its devices are removed. Your normal default speakers and mic are never changed.
 
 ## How it works
@@ -85,6 +89,7 @@ Tests:
 python3 -I tests/integration/control_test.py        # control commands really change the audio
 python3 -I tests/integration/routing_test.py        # 8x8 routing, device switching, replug
 python3 -I tests/integration/effects_test.py        # effects change the real audio as intended
+python3 -I tests/integration/stage5_test.py         # macros, VBAN, MIDI, remote API end to end
 ./scripts/asan-check.sh                             # all tests with memory-error detection
 ```
 

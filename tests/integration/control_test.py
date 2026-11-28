@@ -84,7 +84,8 @@ def main():
     work = tempfile.mkdtemp()
     tone(os.path.join(work, "tone.wav"))
     engine = subprocess.Popen([ENGINE, "--quiet", "--seconds", "40"],
-                              stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+                              stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True,
+                              env=dict(os.environ, XDG_CONFIG_HOME=tempfile.mkdtemp(prefix="spudmix-cfg-")))
     try:
         for _ in range(50):
             if os.path.exists(SOCK):

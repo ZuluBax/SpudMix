@@ -1,5 +1,7 @@
 #include "api/ControlServer.hpp"
 
+#include <arpa/inet.h>
+#include <netinet/in.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/un.h>
@@ -67,12 +69,59 @@ ControlServer::ControlServer(pw_loop* loop, CommandHandler& handler, std::string
     listenSource_ = pw_loop_add_io(loop_, listenFd_, SPA_IO_IN, false, &ControlServer::onAccept, this);
 }
 
+ControlServer::ControlServer(pw_loop* loop, CommandHandler& handler, const TcpOptions& tcp)
+    : loop_(loop), handler_(handler), tcp_(true), token_(tcp.token), blocked_(tcp.blocked), maxClients_(4) {
+    if (token_.size() < 16) throw std::runtime_error("remote API token too short");
+    sockaddr_in addr{};
+    addr.sin_family = AF_INET;
+    addr.sin_port = htons(tcp.port);
+    if (inet_pton(AF_INET, tcp.bindAddress.c_str(), &addr.sin_addr) != 1) {
+        throw std::runtime_error("bad bind address " + tcp.bindAddress);
+    }
+    listenFd_ = socket(AF_INET, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
+    if (listenFd_ < 0) throw std::runtime_error(std::string("socket: ") + std::strerror(errno));
+    const int one = 1;
+    setsockopt(listenFd_, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
+    if (bind(listenFd_, reinterpret_cast<const sockaddr*>(&addr), sizeof addr) != 0 || listen(listenFd_, 4) != 0) {
+        const std::string why = std::strerror(errno);
+        close(listenFd_);
+        listenFd_ = -1;
+        throw std::runtime_error("cannot listen on " + tcp.bindAddress + ":" + std::to_string(tcp.port) + ": " + why);
+    }
+    socklen_t len = sizeof addr;
+    getsockname(listenFd_, reinterpret_cast<sockaddr*>(&addr), &len);
+    boundPort_ = ntohs(addr.sin_port);
+    listenSource_ = pw_loop_add_io(loop_, listenFd_, SPA_IO_IN, false, &ControlServer::onAccept, this);
+}
+
+// Constant-time comparison, so response timing does not leak the token.
+static bool tokenEquals(const std::string& a, const std::string& b) {
+    unsigned diff = static_cast<unsigned>(a.size() ^ b.size());
+    for (std::size_t i = 0; i < a.size(); ++i) diff |= static_cast<unsigned char>(a[i]) ^ static_cast<unsigned char>(b[i % (b.empty() ? 1 : b.size())]);
+    return diff == 0 && !b.empty();
+}
+
+bool ControlServer::authorise(int fd, Client& client, const std::string& line) {
+    const nlohmann::json req = nlohmann::json::parse(line, nullptr, false);
+    const bool isAuth = req.is_object() && req.value("cmd", "") == "auth";
+    if (isAuth && req.contains("token") && req["token"].is_string() && tokenEquals(req["token"].get<std::string>(), token_)) {
+        client.authed = true;
+        queue(fd, client, R"({"ok":true,"authenticated":true})");
+        return false;
+    }
+    ++client.authFailures;
+    queue(fd, client, isAuth ? R"({"ok":false,"error":"wrong token"})"
+                             : R"({"ok":false,"error":"authenticate first: {\"cmd\":\"auth\",\"token\":\"...\"}"})");
+    if (clients_.count(fd) != 0 && client.authFailures >= 3) drop(fd);  // stop guessing
+    return false;
+}
+
 ControlServer::~ControlServer() {
     while (!clients_.empty()) drop(clients_.begin()->first);
     if (listenSource_ != nullptr) pw_loop_destroy_source(loop_, listenSource_);
     if (listenFd_ >= 0) {
         close(listenFd_);
-        unlink(path_.c_str());
+        if (!tcp_) unlink(path_.c_str());
     }
 }
 
@@ -80,13 +129,14 @@ void ControlServer::onAccept(void* data, int fd, std::uint32_t /*mask*/) {
     auto* self = static_cast<ControlServer*>(data);
     const int client = accept4(fd, nullptr, nullptr, SOCK_NONBLOCK | SOCK_CLOEXEC);
     if (client < 0) return;
-    if (self->clients_.size() >= kMaxClients) {
+    if (self->clients_.size() >= self->maxClients_) {
         static const char kBusy[] = "{\"ok\":false,\"error\":\"too many clients\"}\n";
         (void)send(client, kBusy, sizeof kBusy - 1, MSG_NOSIGNAL);
         close(client);
         return;
     }
     Client& c = self->clients_[client];
+    c.authed = !self->tcp_;  // the local socket is already private to this user
     c.source = pw_loop_add_io(self->loop_, client, SPA_IO_IN | SPA_IO_HUP | SPA_IO_ERR, false,
                               &ControlServer::onClient, self);
 }
@@ -129,11 +179,27 @@ void ControlServer::readFrom(int fd, Client& client) {
         if (!line.empty() && line.back() == '\r') line.pop_back();
         if (line.empty()) continue;
 
+        if (!client.authed) {
+            authorise(fd, client, line);
+            if (clients_.count(fd) == 0) return;
+            continue;
+        }
+        if (tcp_ && !blocked_.empty()) {
+            const nlohmann::json req = nlohmann::json::parse(line, nullptr, false);
+            if (req.is_object() && req.contains("cmd") && req["cmd"].is_string() &&
+                blocked_.count(req["cmd"].get<std::string>()) != 0) {
+                queue(fd, client, R"({"ok":false,"error":"not allowed over the remote API"})");
+                if (clients_.count(fd) == 0) return;
+                continue;
+            }
+        }
         CommandResult result = handler_.handle(line);
         if (result.subscribeMeters) client.meters = *result.subscribeMeters;
         queue(fd, client, result.reply.dump());
         if (clients_.count(fd) == 0) return;  // dropped while queueing
         if (result.stateChanged) broadcastState();
+        if (clients_.count(fd) == 0) return;
+        if (result.event) broadcast(*result.event);
         if (clients_.count(fd) == 0) return;
     }
 }
@@ -178,10 +244,15 @@ void ControlServer::broadcastState() { broadcast({{"event", "state"}, {"state", 
 
 void ControlServer::broadcast(const nlohmann::json& event) {
     const std::string line = event.dump();
+    broadcastLocal(line);
+    for (ControlServer* peer : peers_) peer->broadcastLocal(line);
+}
+
+void ControlServer::broadcastLocal(const std::string& line) {
     for (auto it = clients_.begin(); it != clients_.end();) {
         const int fd = it->first;
         ++it;  // queue() may drop this client
-        queue(fd, clients_.at(fd), line);
+        if (clients_.at(fd).authed) queue(fd, clients_.at(fd), line);
     }
 }
 
@@ -193,7 +264,7 @@ void ControlServer::sendMeters(const nlohmann::json& meters) {
         ++it;
         // Meters are disposable: skip a frame for a client that is behind
         // rather than letting its queue grow.
-        if (c.meters && c.out.empty()) queue(fd, c, line);
+        if (c.authed && c.meters && c.out.empty()) queue(fd, c, line);
     }
 }
 

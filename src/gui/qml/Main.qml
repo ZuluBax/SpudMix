@@ -8,10 +8,25 @@ ApplicationWindow {
     title: "SpudMix"
     visible: true
     width: 1170
-    height: 960
+    height: 1000
     minimumWidth: 480
     minimumHeight: 480
     color: Theme.window
+    // Dark palette for all standard controls (text fields, check boxes, dialogs),
+    // so nothing ends up as dark text on a dark background.
+    palette.window: Theme.panel
+    palette.windowText: Theme.text
+    palette.base: "#2b2f37"
+    palette.alternateBase: Theme.panel
+    palette.text: Theme.text
+    palette.button: Theme.buttonOff
+    palette.buttonText: Theme.text
+    palette.highlight: Theme.accent
+    palette.highlightedText: "#101114"
+    palette.placeholderText: Theme.textDim
+    palette.mid: Theme.panelBorder
+    palette.light: "#3a3f4a"
+    palette.dark: Theme.meterBack
 
     readonly property var busNames: EngineClient.buses.map(b => b.name)
     property string openFxFor: ""  // set by --open-fx (screenshots / QA)
@@ -38,6 +53,11 @@ ApplicationWindow {
                 font.bold: true
             }
             Item { Layout.fillWidth: true }
+            Button {
+                text: qsTr("Settings")
+                visible: EngineClient.connected
+                onClicked: settings.open()
+            }
             Rectangle {
                 width: 10; height: 10; radius: 5
                 color: EngineClient.connected ? Theme.meterLow : Theme.muteOn
@@ -62,6 +82,8 @@ ApplicationWindow {
         ColumnLayout {
             id: mixer
             spacing: 14
+
+            MacroBar { onEditRequested: m => macroEditor.openFor(m) }
 
             Text { text: qsTr("INPUTS"); color: Theme.textDim; font.pixelSize: 12; font.bold: true }
             Row {
@@ -126,6 +148,17 @@ ApplicationWindow {
                 }
             }
         }
+    }
+
+    MacroEditor { id: macroEditor; anchors.centerIn: parent }
+    SettingsDialog { id: settings; anchors.centerIn: parent }
+    Component.onCompleted: if (openSettings) settings.open()
+    property bool openSettings: false  // --open-settings (screenshots / QA)
+
+    // Hotkey presses arrive from the desktop portal; run the macro in the engine.
+    Connections {
+        target: Hotkeys
+        function onTriggered(id, pressed) { EngineClient.command({ cmd: "trigger_macro", id: id, pressed: pressed }) }
     }
 
     // Shown when the engine is not running. The GUI retries every second.

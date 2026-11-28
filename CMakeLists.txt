@@ -18,6 +18,7 @@ endif()
 
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(PIPEWIRE REQUIRED IMPORTED_TARGET libpipewire-0.3>=1.0)
+pkg_check_modules(ALSA REQUIRED IMPORTED_TARGET alsa)
 
 add_compile_options(-Wall -Wextra -Wpedantic -Wshadow -Wconversion -Wno-sign-conversion)
 
@@ -34,7 +35,8 @@ target_include_directories(spudmix_core PUBLIC src)
 target_link_libraries(spudmix_core PUBLIC spudmix_effects)
 
 # Control protocol (pure, no sockets).
-add_library(spudmix_api STATIC src/api/CommandHandler.cpp)
+add_library(spudmix_api STATIC src/api/CommandHandler.cpp src/api/Script.cpp
+  src/configuration/SettingsStore.cpp src/macros/Macros.cpp)
 target_link_libraries(spudmix_api PUBLIC spudmix_core nlohmann_json::nlohmann_json)
 
 # PipeWire integration.
@@ -43,13 +45,16 @@ add_library(spudmix_pw STATIC
   src/devices/GraphRegistry.cpp
   src/routing/LinkManager.cpp
   src/routing/EngineRouting.cpp
+  src/network/VbanPacket.cpp
+  src/network/Vban.cpp
+  src/midi/Midi.cpp
   src/routing/VirtualDevice.cpp)
-target_link_libraries(spudmix_pw PUBLIC spudmix_core PkgConfig::PIPEWIRE)
+target_link_libraries(spudmix_pw PUBLIC spudmix_core spudmix_api PkgConfig::PIPEWIRE PkgConfig::ALSA)
 # PipeWire's C headers trigger some C++-only warnings that are not ours to fix.
 target_compile_options(spudmix_pw PRIVATE -Wno-pedantic -Wno-missing-field-initializers)
 
 add_executable(spudmix-engine src/main.cpp)
-target_sources(spudmix_api PRIVATE src/api/ControlServer.cpp)
+target_sources(spudmix_api PRIVATE src/api/ControlServer.cpp src/api/RemoteApi.cpp)
 target_link_libraries(spudmix_api PUBLIC PkgConfig::PIPEWIRE)
 target_compile_options(spudmix_api PRIVATE -Wno-pedantic -Wno-missing-field-initializers)
 target_link_libraries(spudmix-engine PRIVATE spudmix_pw spudmix_api)
@@ -67,6 +72,19 @@ if(BUILD_TESTING)
   add_executable(test_effects tests/test_effects.cpp)
   target_link_libraries(test_effects PRIVATE spudmix_effects)
   add_test(NAME effects COMMAND test_effects)
+  add_executable(test_script tests/test_script.cpp)
+  target_link_libraries(test_script PRIVATE spudmix_api)
+  add_test(NAME script COMMAND test_script)
+  add_executable(test_macros tests/test_macros.cpp)
+  target_link_libraries(test_macros PRIVATE spudmix_api)
+  add_test(NAME macros COMMAND test_macros)
+  add_executable(test_vban tests/test_vban.cpp src/network/VbanPacket.cpp)
+  target_include_directories(test_vban PRIVATE src)
+  add_test(NAME vban COMMAND test_vban)
+  add_executable(test_midi tests/test_midi.cpp)
+  target_link_libraries(test_midi PRIVATE spudmix_pw)
+  target_compile_options(test_midi PRIVATE -Wno-pedantic)
+  add_test(NAME midi COMMAND test_midi)
 endif()
 
 install(TARGETS spudmix-engine RUNTIME DESTINATION bin)
@@ -74,10 +92,11 @@ install(TARGETS spudmix-engine RUNTIME DESTINATION bin)
 # ---- GUI (Qt 6 / QML) ----
 option(SPUDMIX_BUILD_GUI "Build the Qt 6 mixer window" ON)
 if(SPUDMIX_BUILD_GUI)
-  find_package(Qt6 6.5 REQUIRED COMPONENTS Quick QuickControls2 Network)
+  find_package(Qt6 6.5 REQUIRED COMPONENTS Quick QuickControls2 Network DBus)
   qt_standard_project_setup(REQUIRES 6.5)
   qt_policy(SET QTP0004 NEW)  # generate qmldir for the qml/ subfolder
-  qt_add_executable(spudmix src/gui/main.cpp src/gui/EngineClient.cpp src/gui/EngineClient.hpp)
+  qt_add_executable(spudmix src/gui/main.cpp src/gui/EngineClient.cpp src/gui/EngineClient.hpp
+    src/gui/Hotkeys.cpp src/gui/Hotkeys.hpp)
   set_source_files_properties(src/gui/qml/Theme.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
   qt_add_qml_module(spudmix
     URI SpudMix
@@ -90,9 +109,12 @@ if(SPUDMIX_BUILD_GUI)
       src/gui/qml/MixButton.qml
       src/gui/qml/DevicePicker.qml
       src/gui/qml/FxPanel.qml
+      src/gui/qml/MacroBar.qml
+      src/gui/qml/MacroEditor.qml
+      src/gui/qml/SettingsDialog.qml
       src/gui/qml/Theme.qml)
   target_include_directories(spudmix PRIVATE src/gui)
-  target_link_libraries(spudmix PRIVATE Qt6::Quick Qt6::QuickControls2 Qt6::Network)
+  target_link_libraries(spudmix PRIVATE Qt6::Quick Qt6::QuickControls2 Qt6::Network Qt6::DBus)
   # Qt's own headers trip -Wconversion; keep it for our engine code only.
   target_compile_options(spudmix PRIVATE -Wno-conversion -Wno-shadow)
   install(TARGETS spudmix RUNTIME DESTINATION bin)

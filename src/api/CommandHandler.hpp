@@ -32,6 +32,16 @@ struct CommandResult {
     nlohmann::json reply;                  // always sent back to the caller
     bool stateChanged = false;             // broadcast new state to every client
     std::optional<bool> subscribeMeters;   // caller asked to (un)subscribe
+    std::optional<nlohmann::json> event;   // extra event to broadcast (e.g. "macros")
+};
+
+// Features such as macros, VBAN and MIDI add their own commands through this
+// hook, so CommandHandler stays focused on the mixer itself.
+class CommandExtension {
+public:
+    virtual ~CommandExtension() = default;
+    // Return nullopt if `cmd` is not handled by this extension.
+    virtual std::optional<CommandResult> handle(const std::string& cmd, const nlohmann::json& request) = 0;
 };
 
 class CommandHandler {
@@ -48,6 +58,7 @@ public:
     // Set after construction because routing needs PipeWire objects that are
     // created after the control socket (which doubles as the instance lock).
     void setRouter(DeviceRouter* router) { router_ = router; }
+    void addExtension(CommandExtension* extension) { extensions_.push_back(extension); }
 
     // Trusted startup path (command line, profiles): no "device exists" check,
     // because the device may be plugged in later. Still refuses our own nodes.
@@ -66,6 +77,7 @@ private:
     std::vector<Channel> strips_;
     std::vector<Channel> buses_;
     DeviceRouter* router_;
+    std::vector<CommandExtension*> extensions_;
 };
 
 }  // namespace spudmix

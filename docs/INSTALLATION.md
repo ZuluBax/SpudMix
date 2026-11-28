@@ -11,7 +11,7 @@ A distrobox is a container that shares your home folder and your audio.
 ```bash
 distrobox create --name spudmix-dev --image registry.fedoraproject.org/fedora-toolbox:45 \
   --additional-packages "cmake ninja-build gcc-c++ pipewire-devel pipewire-utils pkgconf-pkg-config git \
-  qt6-qtbase-devel qt6-qtdeclarative-devel json-devel rnnoise-devel"
+  qt6-qtbase-devel qt6-qtdeclarative-devel json-devel rnnoise-devel alsa-lib-devel alsa-utils"
 ```
 
 To remove it later: `distrobox rm spudmix-dev`.
@@ -68,5 +68,6 @@ through your speakers. Also:
 python3 -I tests/integration/control_test.py   # control socket + audio follows commands
 python3 -I tests/integration/routing_test.py   # 8x8 routing, device switching, replug (uses temporary test devices)
 python3 -I tests/integration/effects_test.py   # EQ, limiter, gate, reverb, denoiser on real audio
+python3 -I tests/integration/stage5_test.py    # macros, VBAN loopback, VBAN-TEXT, MIDI, remote API
 ./scripts/asan-check.sh                        # all tests with AddressSanitizer (needs libasan in the container)
 ```

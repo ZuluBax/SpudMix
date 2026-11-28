@@ -1,6 +1,7 @@
 #include "audio/EngineNode.hpp"
 
 #include <cstdio>
+#include <cstring>
 #include <stdexcept>
 
 #if defined(__SSE__)
@@ -66,6 +67,7 @@ EngineNode::EngineNode(pw_core* core, MixerCore& mixer, const std::vector<std::s
     }
 
     scratch_.assign(outPorts_.size(), std::vector<float>(kScratchFrames, 0.0F));
+    inScratch_.assign(inPorts_.size(), std::vector<float>(kScratchFrames, 0.0F));
 
     if (pw_filter_connect(filter_, PW_FILTER_FLAG_RT_PROCESS, nullptr, 0) < 0) {
         pw_filter_destroy(filter_);
@@ -101,7 +103,28 @@ void EngineNode::onProcess(void* data, spa_io_position* position) {
         if (buf == nullptr && frames <= kScratchFrames) buf = self->scratch_[i].data();
         self->outBuf_[i] = buf;
     }
+    AudioTap* tap = self->tap_.load(std::memory_order_acquire);
+    if (tap != nullptr && frames <= kScratchFrames) {
+        tap->setSampleRate(static_cast<std::uint32_t>(rate));
+        for (std::size_t s = 0; s < self->inPorts_.size() / kChannels; ++s) {
+            if (!tap->stripHasInput(s)) continue;
+            float* l = self->inScratch_[s * 2].data();
+            float* r = self->inScratch_[s * 2 + 1].data();
+            for (std::size_t ch = 0; ch < kChannels; ++ch) {
+                const float* src = self->inBuf_[s * 2 + ch];
+                float* dst = ch == 0 ? l : r;
+                if (src != nullptr) std::memcpy(dst, src, frames * sizeof(float));
+                else std::memset(dst, 0, frames * sizeof(float));
+            }
+            tap->mixIntoStrip(s, l, r, frames);
+            self->inBuf_[s * 2] = l;
+            self->inBuf_[s * 2 + 1] = r;
+        }
+    }
     self->mixer_.process(self->inBuf_.data(), self->outBuf_.data(), frames, rate);
+    if (tap != nullptr && frames <= kScratchFrames) {
+        tap->captureBuses(self->outBuf_.data(), self->outPorts_.size() / kChannels, frames);
+    }
 }
 
 void EngineNode::onStateChanged(void* data, pw_filter_state /*oldState*/, pw_filter_state state,

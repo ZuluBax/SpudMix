@@ -2,16 +2,17 @@
 
 ## Where we left off (2026-11-28)
 
-- **Stages 1–4 done** and pushed to GitHub.
-- Stage 4: per-strip denoiser (RNNoise, optional), gate, 3-band EQ, compressor,
-  delay and reverb; per-bus EQ and a limiter that is on by default. Worst case
-  (every effect on, all 8 strips): 8% of one CPU core, 0 xruns.
+- **Stages 1–5 done** and pushed to GitHub.
+- Stage 5: script language, macro buttons, VBAN audio in/out + VBAN-TEXT, MIDI with learn,
+  token-protected remote API, Wayland global hotkeys (portal), settings files in
+  `~/.config/spudmix/` (crash-safe writes, mode 0600).
 - All tests pass, also under AddressSanitizer/UBSan (`scripts/asan-check.sh`).
 - **Known, not reproduced:** a one-off engine exit code 143 during Stage 3 testing (8 retries clean).
-- **Not yet done:** a person clicking through the GUI; a 1-hour multi-device run;
-  settings are lost when the engine restarts (profiles = Stage 6).
-- **Next action:** Stage 5 (VBAN, macro buttons, MIDI, remote API, hotkeys).
-- **Decided:** MIT licence, public repo at github.com/ZuluBax/SpudMix (2026-11-28).
+- **Not yet done:** a person clicking through the GUI (incl. KDE's hotkey dialog); a 1-hour
+  multi-device run; mixer settings (gains, routes, devices) are not saved yet (Stage 6).
+- **Next action:** Stage 6 (profiles, autostart, recovery, packaging).
+- **Decided:** MIT licence, public repo at github.com/ZuluBax/SpudMix (2026-11-28). VBAN base
+  protocol confirmed "free to use AS IS" in VB-Audio's spec rev 13 (licensing section).
 
 ## Stages
 
@@ -64,9 +65,16 @@ Meters move in real time (✅). CPU use under 5% (✅ engine <1%, GUI ~1% of one
 7. ✅ Denormals flushed to zero in the RT thread; worst-case CPU 8% of one core
 8. ⬜ Potato extras moved to backlog: 6-band parametric bus EQ, shared FX send/return buses, LV2 inserts
 
-### Stage 5 – Advanced features
-VBAN (after the licence check), macros, MIDI learn, remote API (off by default,
-token-protected), global hotkeys through the Wayland portal, recorder.
+### Stage 5 – Advanced features (done)
+1. ✅ Script language shared by macros, MIDI, VBAN-TEXT (`src/api/Script.cpp`)
+2. ✅ Settings store: crash-safe JSON files, 0600 (`src/configuration/`)
+3. ✅ Macro buttons: push/toggle, up to 80, GUI bar + editor
+4. ✅ VBAN: licence checked; packet codec (strict); lock-free rings; out/in streams; text commands
+5. ✅ MIDI: ALSA sequencer client, hot-plug auto-connect, learn, mappings to scripts or macros
+6. ✅ Remote API: TCP, token auth (3 strikes), blocked settings commands, peer broadcasts
+7. ✅ Hotkeys: KDE GlobalShortcuts portal (needs a person to confirm KDE's dialog)
+8. ✅ `stage5_test.py` end to end (network loopback, real ALSA, real sockets), all under ASan
+9. ⬜ Backlog: recorder/player, VBAN resampling, MIDI over VBAN, LED feedback to controllers
 
 ### Stage 6 – Final application
 Profiles, systemd user service, device recovery after sleep, packaging

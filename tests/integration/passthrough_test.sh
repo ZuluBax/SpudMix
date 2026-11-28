@@ -30,7 +30,7 @@ with wave.open(sys.argv[1], "wb") as w:
     w.writeframes(bytes(frames))
 EOF
 
-"$ENGINE" --seconds 8 --quiet >"$WORK/engine.log" 2>&1 &
+XDG_CONFIG_HOME="$WORK/config" "$ENGINE" --seconds 8 --quiet >"$WORK/engine.log" 2>&1 &  # throwaway settings
 ENGINE_PID=$!
 sleep 1.5
 

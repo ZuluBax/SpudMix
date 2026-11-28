@@ -55,9 +55,11 @@ class Client:
         return self.recv()
 
 
-def start_engine(engine=DEFAULT_ENGINE, seconds=120, extra=()):
+def start_engine(engine=DEFAULT_ENGINE, seconds=120, extra=(), config_dir=None):
+    # Tests use a throwaway settings folder, never the user's ~/.config/spudmix.
+    env = dict(os.environ, XDG_CONFIG_HOME=config_dir or __import__("tempfile").mkdtemp(prefix="spudmix-cfg-"))
     proc = subprocess.Popen([engine, "--quiet", "--seconds", str(seconds), *extra],
-                            stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+                            stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, env=env)
     for _ in range(50):
         if os.path.exists(SOCK):
             break

@@ -304,7 +304,13 @@ CommandResult CommandHandler::handle(std::string_view line) {
             result.reply = {{"ok", true}};
             result.subscribeMeters = on;
         } else {
-            return {error(request, "unknown cmd \"" + cmd + "\""), false, std::nullopt};
+            std::optional<CommandResult> extra;
+            for (CommandExtension* ext : extensions_) {
+                extra = ext->handle(cmd, request);
+                if (extra) break;
+            }
+            if (!extra) return {error(request, "unknown cmd \"" + cmd + "\""), false, std::nullopt};
+            result = std::move(*extra);
         }
         if (request.contains("id")) result.reply["id"] = request["id"];
         return result;
