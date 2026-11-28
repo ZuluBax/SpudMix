@@ -1,0 +1,7 @@
+# LeakSanitizer suppressions for SpudMix.
+# libpipewire leaks ~3.6 KB once at exit from modules loaded by pw_context_new
+# (identical size after 2 s, 15 s and in --list mode with no SpudMix objects:
+# verified 2026-11-28). Not SpudMix code and not growing, so suppressed here.
+# Do NOT add SpudMix symbols to this file; fix those leaks instead.
+leak:pw_context_load_module
+leak:do_loop

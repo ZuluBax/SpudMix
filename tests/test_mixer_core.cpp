@@ -141,6 +141,44 @@ void testMuteStripAndBus() {
     CHECK(r.out[0].front() == 0.0F);
 }
 
+void testSoloSilencesOtherStrips() {
+    MixerCore m(2, 1);
+    m.setRoute(0, 0, true);
+    m.setRoute(1, 0, true);
+    Rig r(2, 1);
+    r.fill(0, 0.25F);
+    r.fill(1, 0.5F);
+    m.setStripSolo(1, true);
+    r.run(m);
+    r.run(m);
+    CHECK(near(r.last(0), 0.5F));  // only strip 1 is heard
+    CHECK(m.stripSolo(1) && !m.stripSolo(0));
+    m.setStripSolo(0, true);  // two soloed strips: both heard
+    r.run(m);
+    r.run(m);
+    CHECK(near(r.last(0), 0.75F));
+    m.setStripSolo(0, false);
+    m.setStripSolo(1, false);  // solo off: everything back
+    r.run(m);
+    r.run(m);
+    CHECK(near(r.last(0), 0.75F));
+}
+
+void testGettersReflectSetters() {
+    MixerCore m(2, 2);
+    m.setStripGainDb(1, -6.0F);
+    m.setBusGainDb(0, 3.0F);
+    m.setStripMute(0, true);
+    m.setBusMute(1, true);
+    CHECK(near(m.stripGainDb(1), -6.0F, 1e-3F));
+    CHECK(near(m.stripGainDb(0), 0.0F, 1e-3F));
+    CHECK(near(m.busGainDb(0), 3.0F, 1e-3F));
+    CHECK(m.stripMuted(0) && !m.stripMuted(1));
+    CHECK(m.busMuted(1) && !m.busMuted(0));
+    m.setStripGainDb(0, -200.0F);
+    CHECK(m.stripGainDb(0) == spudmix::kMinDb);
+}
+
 void testGainClampedAt12dB() {
     MixerCore m(1, 1);
     m.setRoute(0, 0, true);
@@ -221,6 +259,8 @@ int main() {
     testStripsSumIntoBus();
     testGainRampsWithoutJump();
     testMuteStripAndBus();
+    testSoloSilencesOtherStrips();
+    testGettersReflectSetters();
     testGainClampedAt12dB();
     testNullBuffersAreSafe();
     testMetersReportAndReset();

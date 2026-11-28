@@ -1,0 +1,70 @@
+// EngineClient: the GUI's connection to spudmix-engine's control socket.
+//
+// Exposes the mixer state and live meters to QML as plain lists, and turns
+// button/fader actions into control-protocol commands. If the engine is not
+// running (or restarts), it keeps retrying once a second; the GUI never
+// touches audio itself, so closing it never interrupts sound.
+#pragma once
+
+#include <QJsonObject>
+#include <QLocalSocket>
+#include <QObject>
+#include <QTimer>
+#include <QVariantList>
+#include <QtQml/qqmlregistration.h>
+
+class EngineClient : public QObject {
+    Q_OBJECT
+    QML_ELEMENT
+    QML_SINGLETON
+    Q_PROPERTY(bool connected READ connected NOTIFY connectedChanged)
+    Q_PROPERTY(QVariantList strips READ strips NOTIFY stateChanged)
+    Q_PROPERTY(QVariantList buses READ buses NOTIFY stateChanged)
+    Q_PROPERTY(QVariantList stripMeters READ stripMeters NOTIFY metersChanged)
+    Q_PROPERTY(QVariantList busMeters READ busMeters NOTIFY metersChanged)
+    Q_PROPERTY(QString lastError READ lastError NOTIFY lastErrorChanged)
+
+public:
+    explicit EngineClient(QObject* parent = nullptr);
+    ~EngineClient() override;
+
+    [[nodiscard]] bool connected() const { return socket_.state() == QLocalSocket::ConnectedState; }
+    [[nodiscard]] QVariantList strips() const { return strips_; }
+    [[nodiscard]] QVariantList buses() const { return buses_; }
+    [[nodiscard]] QVariantList stripMeters() const { return stripMeters_; }
+    [[nodiscard]] QVariantList busMeters() const { return busMeters_; }
+    [[nodiscard]] QString lastError() const { return lastError_; }
+
+    Q_INVOKABLE void setStripGain(int strip, double db);
+    Q_INVOKABLE void setStripMute(int strip, bool on);
+    Q_INVOKABLE void setStripSolo(int strip, bool on);
+    Q_INVOKABLE void setRoute(int strip, const QString& bus, bool on);
+    Q_INVOKABLE void setBusGain(int bus, double db);
+    Q_INVOKABLE void setBusMute(int bus, bool on);
+
+    static QString socketPath();
+
+signals:
+    void connectedChanged();
+    void stateChanged();
+    void metersChanged();
+    void lastErrorChanged();
+
+private:
+    void tryConnect();
+    void onConnected();
+    void onDisconnected();
+    void onReadyRead();
+    void handleMessage(const QJsonObject& message);
+    void applyState(const QJsonObject& state);
+    void send(const QJsonObject& request);
+
+    QLocalSocket socket_;
+    QTimer retry_;
+    QByteArray buffer_;
+    QVariantList strips_;
+    QVariantList buses_;
+    QVariantList stripMeters_;
+    QVariantList busMeters_;
+    QString lastError_;
+};

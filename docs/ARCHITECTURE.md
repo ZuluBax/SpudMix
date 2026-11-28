@@ -57,9 +57,10 @@ PipeWire-based desktops, with Bazzite as the first target.
 | `src/network/` | VBAN | 5 | UDP audio streams in and out, VBAN-Text |
 | `src/midi/` | MIDI | 5 | MIDI controller mapping (ALSA sequencer or PipeWire MIDI) |
 | `src/macros/` | Macro buttons | 5 | Scriptable buttons that send control commands |
-| `src/api/` | Control API | 2/5 | Local socket JSON protocol (GUI), later an optional authenticated remote API |
+| `src/api/` | `CommandHandler` | 2 ✅ | Validates and applies control commands (no sockets, unit-tested) |
+| `src/api/` | `ControlServer` | 2 ✅ | Private Unix socket on the main loop; single-instance lock; meter streaming |
 | `src/configuration/` | Profiles | 6 | JSON settings in `~/.config/spudmix/` |
-| `src/gui/` | Qt 6 / QML app | 2 | Strips, faders, meters, routing buttons |
+| `src/gui/` | Qt 6 / QML app | 2 ✅ | `EngineClient` (socket, auto-reconnect) + QML strips, faders, meters, buttons |
 
 ## 4. Real-time rules (must never be broken)
 
@@ -88,16 +89,27 @@ different USB devices at once for drift and dropouts (xruns).
 
 ## 7. Security notes
 
-- The local control socket (Stage 2) is created in `$XDG_RUNTIME_DIR` with mode
-  0600, so only the same user can control the mixer.
+- The local control socket is created in `$XDG_RUNTIME_DIR/spudmix/` (folder 0700,
+  socket 0600 via umask, so there is no permission race). Only the same user can control the mixer.
+  It limits line length (64 KiB), clients (8) and queued output (1 MiB).
 - Any network feature (VBAN, remote API) is **off by default**. It must bind to a chosen
   interface, and the remote API must require a token. VBAN has no encryption, so
   the docs will say to use it only on trusted LANs.
 - All input from sockets, MIDI and network packets is validated before use.
 
-## 8. Open items to verify
+## 8. Control flow (Stage 2)
+
+GUI fader → `EngineClient` → JSON line → `ControlServer` → `CommandHandler` →
+`MixerCore` atomics → next audio block (ramped). The engine then broadcasts the new
+state to every client. **The GUI only shows what the engine reports**: buttons do not
+flip themselves, so the screen can never disagree with the audio.
+
+Meters: the engine reads peaks 30 times a second (the only reader), sends them to
+subscribed clients and keeps a slower summary for the console.
+
+## 9. Open items to verify
 
 - VBAN licensing terms (VB-Audio publishes the specification; we must confirm the
   terms before shipping a compatible implementation).
-- SpudMix's own licence (needed before any public release).
+- ~~SpudMix licence~~: decided, MIT (2026-11-28).
 - Engine-in-Flatpak behaviour on Bazzite.

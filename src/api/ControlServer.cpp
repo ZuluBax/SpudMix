@@ -1,0 +1,198 @@
+#include "api/ControlServer.hpp"
+
+#include <sys/socket.h>
+#include <sys/stat.h>
+#include <sys/un.h>
+#include <unistd.h>
+
+#include <cerrno>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <stdexcept>
+
+namespace spudmix {
+
+namespace {
+sockaddr_un makeAddress(const std::string& path) {
+    sockaddr_un addr{};
+    addr.sun_family = AF_UNIX;
+    if (path.size() >= sizeof addr.sun_path) throw std::runtime_error("control socket path too long");
+    std::memcpy(addr.sun_path, path.c_str(), path.size() + 1);
+    return addr;
+}
+
+// True if another process is accepting connections on this path.
+bool someoneListening(const sockaddr_un& addr) {
+    const int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+    if (fd < 0) return false;
+    const bool alive = connect(fd, reinterpret_cast<const sockaddr*>(&addr), sizeof addr) == 0;
+    close(fd);
+    return alive;
+}
+}  // namespace
+
+std::string ControlServer::defaultSocketPath() {
+    const char* runtime = std::getenv("XDG_RUNTIME_DIR");
+    if (runtime == nullptr || *runtime == '\0') throw std::runtime_error("XDG_RUNTIME_DIR is not set");
+    return std::string(runtime) + "/spudmix/control.sock";
+}
+
+ControlServer::ControlServer(pw_loop* loop, CommandHandler& handler, std::string socketPath)
+    : loop_(loop), handler_(handler), path_(std::move(socketPath)) {
+    const auto slash = path_.rfind('/');
+    if (slash != std::string::npos && slash > 0) {
+        const std::string dir = path_.substr(0, slash);
+        if (mkdir(dir.c_str(), 0700) != 0 && errno != EEXIST) {
+            throw std::runtime_error("cannot create " + dir + ": " + std::strerror(errno));
+        }
+        chmod(dir.c_str(), 0700);
+    }
+
+    const sockaddr_un addr = makeAddress(path_);
+    if (someoneListening(addr)) throw std::runtime_error("SpudMix engine is already running");
+    unlink(path_.c_str());  // stale socket left by a crash
+
+    listenFd_ = socket(AF_UNIX, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
+    if (listenFd_ < 0) throw std::runtime_error(std::string("socket: ") + std::strerror(errno));
+    // umask makes the socket 0600 from the moment it exists (no chmod race).
+    const mode_t old = umask(0177);
+    const int bound = bind(listenFd_, reinterpret_cast<const sockaddr*>(&addr), sizeof addr);
+    umask(old);
+    if (bound != 0 || listen(listenFd_, 8) != 0) {
+        const std::string why = std::strerror(errno);
+        close(listenFd_);
+        throw std::runtime_error("cannot listen on " + path_ + ": " + why);
+    }
+    listenSource_ = pw_loop_add_io(loop_, listenFd_, SPA_IO_IN, false, &ControlServer::onAccept, this);
+}
+
+ControlServer::~ControlServer() {
+    while (!clients_.empty()) drop(clients_.begin()->first);
+    if (listenSource_ != nullptr) pw_loop_destroy_source(loop_, listenSource_);
+    if (listenFd_ >= 0) {
+        close(listenFd_);
+        unlink(path_.c_str());
+    }
+}
+
+void ControlServer::onAccept(void* data, int fd, std::uint32_t /*mask*/) {
+    auto* self = static_cast<ControlServer*>(data);
+    const int client = accept4(fd, nullptr, nullptr, SOCK_NONBLOCK | SOCK_CLOEXEC);
+    if (client < 0) return;
+    if (self->clients_.size() >= kMaxClients) {
+        static const char kBusy[] = "{\"ok\":false,\"error\":\"too many clients\"}\n";
+        (void)send(client, kBusy, sizeof kBusy - 1, MSG_NOSIGNAL);
+        close(client);
+        return;
+    }
+    Client& c = self->clients_[client];
+    c.source = pw_loop_add_io(self->loop_, client, SPA_IO_IN | SPA_IO_HUP | SPA_IO_ERR, false,
+                              &ControlServer::onClient, self);
+}
+
+void ControlServer::onClient(void* data, int fd, std::uint32_t mask) {
+    auto* self = static_cast<ControlServer*>(data);
+    auto it = self->clients_.find(fd);
+    if (it == self->clients_.end()) return;
+    if ((mask & (SPA_IO_HUP | SPA_IO_ERR)) != 0 && (mask & SPA_IO_IN) == 0) {
+        self->drop(fd);
+        return;
+    }
+    if ((mask & SPA_IO_OUT) != 0) self->flush(fd, it->second);
+    if ((mask & SPA_IO_IN) != 0 && self->clients_.count(fd) != 0) self->readFrom(fd, it->second);
+}
+
+void ControlServer::readFrom(int fd, Client& client) {
+    char buf[4096];
+    for (;;) {
+        const ssize_t n = recv(fd, buf, sizeof buf, 0);
+        if (n == 0) { drop(fd); return; }  // client closed
+        if (n < 0) {
+            if (errno == EAGAIN || errno == EWOULDBLOCK) break;
+            if (errno == EINTR) continue;
+            drop(fd);
+            return;
+        }
+        client.in.append(buf, static_cast<std::size_t>(n));
+        if (client.in.size() > kMaxLineBytes && client.in.find('\n') == std::string::npos) {
+            queue(fd, client, R"({"ok":false,"error":"line too long"})");
+            drop(fd);  // protects the engine from a misbehaving client
+            return;
+        }
+    }
+
+    std::size_t newline;
+    while ((newline = client.in.find('\n')) != std::string::npos) {
+        std::string line = client.in.substr(0, newline);
+        client.in.erase(0, newline + 1);
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        if (line.empty()) continue;
+
+        CommandResult result = handler_.handle(line);
+        if (result.subscribeMeters) client.meters = *result.subscribeMeters;
+        queue(fd, client, result.reply.dump());
+        if (clients_.count(fd) == 0) return;  // dropped while queueing
+        if (result.stateChanged) broadcastState();
+        if (clients_.count(fd) == 0) return;
+    }
+}
+
+void ControlServer::queue(int fd, Client& client, const std::string& line) {
+    if (client.out.size() + line.size() > kMaxQueuedBytes) {
+        std::fprintf(stderr, "spudmix: control client not reading; disconnecting\n");
+        drop(fd);
+        return;
+    }
+    client.out += line;
+    client.out += '\n';
+    flush(fd, client);
+}
+
+void ControlServer::flush(int fd, Client& client) {
+    while (!client.out.empty()) {
+        const ssize_t n = send(fd, client.out.data(), client.out.size(), MSG_NOSIGNAL);
+        if (n < 0) {
+            if (errno == EINTR) continue;
+            if (errno == EAGAIN || errno == EWOULDBLOCK) break;
+            drop(fd);
+            return;
+        }
+        client.out.erase(0, static_cast<std::size_t>(n));
+    }
+    // Only ask to be woken for "writable" while there is something left to send.
+    std::uint32_t mask = SPA_IO_IN | SPA_IO_HUP | SPA_IO_ERR;
+    if (!client.out.empty()) mask |= SPA_IO_OUT;
+    pw_loop_update_io(loop_, client.source, mask);
+}
+
+void ControlServer::drop(int fd) {
+    auto it = clients_.find(fd);
+    if (it == clients_.end()) return;
+    pw_loop_destroy_source(loop_, it->second.source);
+    close(fd);
+    clients_.erase(it);
+}
+
+void ControlServer::broadcastState() {
+    const std::string line = nlohmann::json{{"event", "state"}, {"state", handler_.state()}}.dump();
+    for (auto it = clients_.begin(); it != clients_.end();) {
+        const int fd = it->first;
+        ++it;  // queue() may drop this client
+        queue(fd, clients_.at(fd), line);
+    }
+}
+
+void ControlServer::sendMeters(const nlohmann::json& meters) {
+    const std::string line = meters.dump();
+    for (auto it = clients_.begin(); it != clients_.end();) {
+        const int fd = it->first;
+        Client& c = it->second;
+        ++it;
+        // Meters are disposable: skip a frame for a client that is behind
+        // rather than letting its queue grow.
+        if (c.meters && c.out.empty()) queue(fd, c, line);
+    }
+}
+
+}  // namespace spudmix

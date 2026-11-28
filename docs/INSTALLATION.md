@@ -10,7 +10,8 @@ A distrobox is a container that shares your home folder and your audio.
 
 ```bash
 distrobox create --name spudmix-dev --image registry.fedoraproject.org/fedora-toolbox:45 \
-  --additional-packages "cmake ninja-build gcc-c++ pipewire-devel pipewire-utils pkgconf-pkg-config git"
+  --additional-packages "cmake ninja-build gcc-c++ pipewire-devel pipewire-utils pkgconf-pkg-config git \
+  qt6-qtbase-devel qt6-qtdeclarative-devel json-devel"
 ```
 
 To remove it later: `distrobox rm spudmix-dev`.
@@ -34,7 +35,12 @@ Google Drive-synced project folder on purpose.
 ~/.cache/spudmix-build/spudmix-engine --a1 <output-node-name> --hw-in <input-node-name>
 ```
 
-The binary also runs directly on the Bazzite host, because it only needs `libpipewire`.
+The engine also runs directly on the Bazzite host, because it only needs `libpipewire`.
+The mixer window (`spudmix`) uses the container's Qt 6, so run it through the container:
+
+```bash
+./scripts/run.sh            # starts the engine if needed, then opens the window
+```
 
 **Safety:** start with your system volume low the first time you use `--a1`.
 
@@ -45,4 +51,9 @@ The binary also runs directly on the Bazzite host, because it only needs `libpip
 ```
 
 This plays a test tone into "SpudMix V1" and records "SpudMix B1". It never plays
-through your speakers.
+through your speakers. Also:
+
+```bash
+python3 -I tests/integration/control_test.py   # control socket + audio follows commands
+./scripts/asan-check.sh                        # all tests with AddressSanitizer (needs libasan in the container)
+```

@@ -1,0 +1,118 @@
+#include "EngineClient.hpp"
+
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QStandardPaths>
+
+namespace {
+constexpr int kRetryMs = 1000;
+constexpr qsizetype kMaxBuffer = 1024 * 1024;  // a sane engine never sends this much unterminated
+}  // namespace
+
+QString EngineClient::socketPath() {
+    return QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation) + "/spudmix/control.sock";
+}
+
+EngineClient::EngineClient(QObject* parent) : QObject(parent) {
+    connect(&socket_, &QLocalSocket::connected, this, &EngineClient::onConnected);
+    connect(&socket_, &QLocalSocket::disconnected, this, &EngineClient::onDisconnected);
+    connect(&socket_, &QLocalSocket::readyRead, this, &EngineClient::onReadyRead);
+    connect(&socket_, &QLocalSocket::errorOccurred, this, [this] {
+        if (!retry_.isActive()) retry_.start();
+    });
+    retry_.setInterval(kRetryMs);
+    retry_.setSingleShot(true);
+    connect(&retry_, &QTimer::timeout, this, &EngineClient::tryConnect);
+    tryConnect();
+}
+
+// Members are destroyed in reverse order, so socket_ (declared first) dies
+// last, and closing it emits disconnected(). Without this, onDisconnected()
+// would run on already-destroyed lists (found by AddressSanitizer).
+EngineClient::~EngineClient() {
+    socket_.disconnect(this);
+    retry_.stop();
+    socket_.abort();
+}
+
+void EngineClient::tryConnect() {
+    if (socket_.state() != QLocalSocket::UnconnectedState) socket_.abort();
+    socket_.connectToServer(socketPath());
+}
+
+void EngineClient::onConnected() {
+    buffer_.clear();
+    send({{"cmd", "get_state"}});
+    send({{"cmd", "subscribe"}, {"meters", true}});
+    emit connectedChanged();
+}
+
+void EngineClient::onDisconnected() {
+    strips_.clear();
+    buses_.clear();
+    stripMeters_.clear();
+    busMeters_.clear();
+    emit stateChanged();
+    emit metersChanged();
+    emit connectedChanged();
+    retry_.start();
+}
+
+void EngineClient::onReadyRead() {
+    buffer_ += socket_.readAll();
+    if (buffer_.size() > kMaxBuffer && !buffer_.contains('\n')) {
+        socket_.abort();  // protocol violation; reconnect cleanly
+        return;
+    }
+    qsizetype newline;
+    while ((newline = buffer_.indexOf('\n')) >= 0) {
+        const QByteArray line = buffer_.left(newline);
+        buffer_.remove(0, newline + 1);
+        const QJsonDocument doc = QJsonDocument::fromJson(line);
+        if (doc.isObject()) handleMessage(doc.object());
+    }
+}
+
+void EngineClient::handleMessage(const QJsonObject& message) {
+    const QString event = message.value("event").toString();
+    if (event == "meters") {
+        stripMeters_ = message.value("strips").toArray().toVariantList();
+        busMeters_ = message.value("buses").toArray().toVariantList();
+        emit metersChanged();
+    } else if (event == "state" || message.contains("state")) {
+        applyState(message.value("state").toObject());
+    } else if (message.value("ok").toBool(true) == false) {
+        lastError_ = message.value("error").toString();
+        emit lastErrorChanged();
+    }
+}
+
+void EngineClient::applyState(const QJsonObject& state) {
+    strips_ = state.value("strips").toArray().toVariantList();
+    buses_ = state.value("buses").toArray().toVariantList();
+    emit stateChanged();
+}
+
+void EngineClient::send(const QJsonObject& request) {
+    if (!connected()) return;  // changes made while the engine is down are dropped, not queued
+    socket_.write(QJsonDocument(request).toJson(QJsonDocument::Compact) + '\n');
+}
+
+void EngineClient::setStripGain(int strip, double db) {
+    send({{"cmd", "set_strip"}, {"strip", strip}, {"gain_db", db}});
+}
+void EngineClient::setStripMute(int strip, bool on) {
+    send({{"cmd", "set_strip"}, {"strip", strip}, {"mute", on}});
+}
+void EngineClient::setStripSolo(int strip, bool on) {
+    send({{"cmd", "set_strip"}, {"strip", strip}, {"solo", on}});
+}
+void EngineClient::setRoute(int strip, const QString& bus, bool on) {
+    send({{"cmd", "set_strip"}, {"strip", strip}, {"routes", QJsonObject{{bus, on}}}});
+}
+void EngineClient::setBusGain(int bus, double db) {
+    send({{"cmd", "set_bus"}, {"bus", bus}, {"gain_db", db}});
+}
+void EngineClient::setBusMute(int bus, bool on) {
+    send({{"cmd", "set_bus"}, {"bus", bus}, {"mute", on}});
+}

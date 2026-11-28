@@ -1,6 +1,6 @@
 # SpudMix: project instructions
 
-Linux VoiceMeeter Potato equivalent on PipeWire. Personal project (not Shaka Tech unless the owner says otherwise).
+Linux virtual audio mixer on PipeWire, aiming for VoiceMeeter Potato feature parity. Public repo (MIT): github.com/ZuluBax/SpudMix.
 
 ## Start here
 Read `docs/DEVELOPMENT_PLAN.md` → "Where we left off", then `docs/FEATURE_CHECKLIST.md`.

@@ -35,8 +35,16 @@ public:
     void setStripMute(std::size_t strip, bool muted);
     void setRoute(std::size_t strip, std::size_t bus, bool enabled);
     [[nodiscard]] bool route(std::size_t strip, std::size_t bus) const;
+    // Solo: while any strip is soloed, only soloed strips are heard.
+    void setStripSolo(std::size_t strip, bool soloed);
     void setBusGainDb(std::size_t bus, float db);
     void setBusMute(std::size_t bus, bool muted);
+
+    [[nodiscard]] float stripGainDb(std::size_t strip) const;
+    [[nodiscard]] bool stripMuted(std::size_t strip) const;
+    [[nodiscard]] bool stripSolo(std::size_t strip) const;
+    [[nodiscard]] float busGainDb(std::size_t bus) const;
+    [[nodiscard]] bool busMuted(std::size_t bus) const;
 
     // Peak level (linear, post-fader) since the previous call, then resets it.
     float takeStripPeak(std::size_t strip, std::size_t channel);
@@ -52,6 +60,7 @@ private:
     struct Strip {
         std::atomic<float> gain{1.0F};
         std::atomic<bool> muted{false};
+        std::atomic<bool> solo{false};
         std::atomic<std::uint32_t> routes{0};
         std::array<std::atomic<float>, kChannels> peak{};
         float current = 1.0F;  // RT-only: gain actually applied at the end of the last block

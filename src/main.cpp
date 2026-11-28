@@ -7,6 +7,8 @@
 //                                         +--> B1 bus
 //
 // Run `spudmix-engine --help` for usage.
+#include "api/CommandHandler.hpp"
+#include "api/ControlServer.hpp"
 #include "audio/EngineNode.hpp"
 #include "audio/MixerCore.hpp"
 #include "devices/GraphRegistry.hpp"
@@ -37,6 +39,8 @@ using namespace spudmix;
 
 constexpr const char* kVirtualInputName = "spudmix_v1";
 constexpr const char* kVirtualOutputName = "spudmix_b1";
+constexpr int kTicksPerSecond = 30;  // meter rate for the GUI
+constexpr int kConsoleEveryTicks = 8;
 
 struct Options {
     bool list = false;
@@ -116,10 +120,15 @@ struct App {
     std::unique_ptr<VirtualDevice> virtualOut;
     std::unique_ptr<EngineNode> engine;
     std::unique_ptr<LinkManager> links;
+    std::unique_ptr<CommandHandler> commands;
+    std::unique_ptr<ControlServer> control;
     std::vector<std::string> stripNames;
     std::vector<std::string> busNames;
+    std::vector<float> consoleStripDb;  // loudest level since the last console line
+    std::vector<float> consoleBusDb;
 
     ~App() {
+        control.reset();
         links.reset();
         engine.reset();
         virtualOut.reset();
@@ -159,19 +168,23 @@ const pw_core_events kCoreEvents = [] {
 
 void onSignal(void* data, int /*signal*/) { pw_main_loop_quit(static_cast<App*>(data)->loop); }
 
-std::string formatDb(float linear) {
-    const float db = linearToDb(linear);
+std::string formatDb(float db) {
     if (db <= kMinDb) return "  -inf";
     char buf[16];
     std::snprintf(buf, sizeof buf, "%6.1f", static_cast<double>(db));
     return buf;
 }
 
-// Every 250 ms: print meters and enforce --seconds.
+float loudest(const nlohmann::json& pair) {
+    return std::max(pair[0].get<float>(), pair[1].get<float>());
+}
+
+// 30 times a second: send meters to GUI clients, print the console meter line
+// now and then, and enforce --seconds.
 void onTimer(void* data, std::uint64_t /*expirations*/) {
     auto* app = static_cast<App*>(data);
     ++app->elapsedTicks;
-    if (app->elapsedTicks == 4) {  // after 1 s the registry is complete: warn about typos
+    if (app->elapsedTicks == kTicksPerSecond) {  // registry complete by now: warn about typos
         for (const std::string* name : {&app->opt.hwIn, &app->opt.a1}) {
             if (!name->empty() && !app->graph->findNodeByName(*name)) {
                 std::fprintf(stderr,
@@ -181,26 +194,42 @@ void onTimer(void* data, std::uint64_t /*expirations*/) {
             }
         }
     }
-    if (!app->opt.quiet) {
-        std::string line = app->engine->streaming() ? "[running] " : "[waiting] ";
-        for (std::size_t s = 0; s < app->stripNames.size(); ++s) {
-            const float peak = std::max(app->mixer->takeStripPeak(s, 0), app->mixer->takeStripPeak(s, 1));
-            line += app->stripNames[s] + formatDb(peak) + "  ";
-        }
-        line += "|  ";
-        for (std::size_t b = 0; b < app->busNames.size(); ++b) {
-            const float peak = std::max(app->mixer->takeBusPeak(b, 0), app->mixer->takeBusPeak(b, 1));
-            line += app->busNames[b] + formatDb(peak) + "  ";
-        }
-        line += "dB  links:" + std::to_string(app->links->ownedLinkCount());
-        if (isatty(STDOUT_FILENO) != 0) {
-            std::printf("\r%s   ", line.c_str());
-        } else if (app->elapsedTicks % 4 == 0) {
-            std::printf("%s\n", line.c_str());
-        }
-        std::fflush(stdout);
+
+    // The only reader of the mixer's peak meters; everyone else gets this snapshot.
+    const nlohmann::json meters = app->commands->takeMeters();
+    app->control->sendMeters(meters);
+    for (std::size_t s = 0; s < app->consoleStripDb.size(); ++s) {
+        app->consoleStripDb[s] = std::max(app->consoleStripDb[s], loudest(meters["strips"][s]));
     }
-    if (app->opt.seconds > 0 && app->elapsedTicks >= app->opt.seconds * 4) pw_main_loop_quit(app->loop);
+    for (std::size_t b = 0; b < app->consoleBusDb.size(); ++b) {
+        app->consoleBusDb[b] = std::max(app->consoleBusDb[b], loudest(meters["buses"][b]));
+    }
+
+    if (app->elapsedTicks % kConsoleEveryTicks == 0) {
+        if (!app->opt.quiet) {
+            std::string line = app->engine->streaming() ? "[running] " : "[waiting] ";
+            for (std::size_t s = 0; s < app->stripNames.size(); ++s) {
+                line += app->stripNames[s] + formatDb(app->consoleStripDb[s]) + "  ";
+            }
+            line += "|  ";
+            for (std::size_t b = 0; b < app->busNames.size(); ++b) {
+                line += app->busNames[b] + formatDb(app->consoleBusDb[b]) + "  ";
+            }
+            line += "dB  links:" + std::to_string(app->links->ownedLinkCount()) +
+                    "  gui:" + std::to_string(app->control->clientCount());
+            if (isatty(STDOUT_FILENO) != 0) {
+                std::printf("\r%s   ", line.c_str());
+            } else if (app->elapsedTicks % (kConsoleEveryTicks * 4) == 0) {
+                std::printf("%s\n", line.c_str());
+            }
+            std::fflush(stdout);
+        }
+        std::fill(app->consoleStripDb.begin(), app->consoleStripDb.end(), kMinDb);
+        std::fill(app->consoleBusDb.begin(), app->consoleBusDb.end(), kMinDb);
+    }
+    if (app->opt.seconds > 0 && app->elapsedTicks >= app->opt.seconds * kTicksPerSecond) {
+        pw_main_loop_quit(app->loop);
+    }
 }
 
 void printDevices(const GraphRegistry& graph) {
@@ -220,6 +249,11 @@ int run(App& app) {
     app.loop = pw_main_loop_new(nullptr);
     if (app.loop == nullptr) throw std::runtime_error("could not create main loop");
     pw_loop* loop = pw_main_loop_get_loop(app.loop);
+    // Must come BEFORE pw_context_new: that starts PipeWire's data (audio)
+    // thread, which only blocks these signals if they are already registered.
+    // Otherwise SIGTERM/SIGINT kill the process without cleanup.
+    pw_loop_add_signal(loop, SIGINT, &onSignal, &app);
+    pw_loop_add_signal(loop, SIGTERM, &onSignal, &app);
     app.context = pw_context_new(loop, nullptr, 0);
     if (app.context == nullptr) throw std::runtime_error("could not create PipeWire context");
     app.core = pw_context_connect(app.context, nullptr, 0);
@@ -227,8 +261,6 @@ int run(App& app) {
         throw std::runtime_error("could not connect to PipeWire (is it running for this user?)");
     }
     pw_core_add_listener(app.core, &app.coreListener, &kCoreEvents, &app);
-    pw_loop_add_signal(loop, SIGINT, &onSignal, &app);
-    pw_loop_add_signal(loop, SIGTERM, &onSignal, &app);
 
     app.graph = std::make_unique<GraphRegistry>(app.core);
 
@@ -247,6 +279,14 @@ int run(App& app) {
     app.mixer->setRoute(1, 0, true);  // V1 -> A1
     app.mixer->setRoute(1, 1, true);  // V1 -> B1
 
+    app.consoleStripDb.assign(app.stripNames.size(), kMinDb);
+    app.consoleBusDb.assign(app.busNames.size(), kMinDb);
+
+    // Control socket first: it is also the single-instance lock, so a second
+    // engine stops here before creating duplicate virtual devices.
+    app.commands = std::make_unique<CommandHandler>(*app.mixer, app.stripNames, app.busNames);
+    app.control = std::make_unique<ControlServer>(loop, *app.commands, ControlServer::defaultSocketPath());
+
     app.virtualIn = std::make_unique<VirtualDevice>(app.core, VirtualKind::Input, kVirtualInputName, "SpudMix V1");
     app.virtualOut = std::make_unique<VirtualDevice>(app.core, VirtualKind::Output, kVirtualOutputName, "SpudMix B1");
     app.engine = std::make_unique<EngineNode>(app.core, *app.mixer, app.stripNames, app.busNames);
@@ -259,11 +299,12 @@ int run(App& app) {
     app.graph->setOnChange([&app] { app.links->reconcile(); });
 
     spa_source* timer = pw_loop_add_timer(loop, &onTimer, &app);
-    timespec interval{0, 250'000'000};
+    timespec interval{0, 1'000'000'000 / kTicksPerSecond};
     pw_loop_update_timer(loop, timer, &interval, &interval, false);
 
-    std::printf("SpudMix engine running. Play audio to \"SpudMix V1\"; record from \"SpudMix B1\".%s\n",
-                app.opt.seconds > 0 ? "" : " Ctrl+C to stop.");
+    std::printf("SpudMix engine running. Play audio to \"SpudMix V1\"; record from \"SpudMix B1\".%s\n"
+                "Control socket: %s\n",
+                app.opt.seconds > 0 ? "" : " Ctrl+C to stop.", app.control->path().c_str());
     pw_main_loop_run(app.loop);
     std::puts("\nSpudMix engine stopped; virtual devices removed.");
     return app.fatal ? 1 : 0;

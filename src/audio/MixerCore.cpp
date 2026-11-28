@@ -70,6 +70,31 @@ void MixerCore::setBusMute(std::size_t bus, bool muted) {
     checkBus(bus);
     bus_[bus].muted.store(muted, std::memory_order_relaxed);
 }
+void MixerCore::setStripSolo(std::size_t strip, bool soloed) {
+    checkStrip(strip);
+    strip_[strip].solo.store(soloed, std::memory_order_relaxed);
+}
+
+float MixerCore::stripGainDb(std::size_t strip) const {
+    checkStrip(strip);
+    return linearToDb(strip_[strip].gain.load(std::memory_order_relaxed));
+}
+bool MixerCore::stripMuted(std::size_t strip) const {
+    checkStrip(strip);
+    return strip_[strip].muted.load(std::memory_order_relaxed);
+}
+bool MixerCore::stripSolo(std::size_t strip) const {
+    checkStrip(strip);
+    return strip_[strip].solo.load(std::memory_order_relaxed);
+}
+float MixerCore::busGainDb(std::size_t bus) const {
+    checkBus(bus);
+    return linearToDb(bus_[bus].gain.load(std::memory_order_relaxed));
+}
+bool MixerCore::busMuted(std::size_t bus) const {
+    checkBus(bus);
+    return bus_[bus].muted.load(std::memory_order_relaxed);
+}
 
 float MixerCore::takeStripPeak(std::size_t strip, std::size_t channel) {
     checkStrip(strip);
@@ -100,13 +125,18 @@ void MixerCore::process(const float* const* inputs, float* const* outputs,
         if (outputs[o] != nullptr) std::memset(outputs[o], 0, frames * sizeof(float));
     }
 
+    bool anySolo = false;
+    for (std::size_t s = 0; s < strips_; ++s) {
+        anySolo = anySolo || strip_[s].solo.load(std::memory_order_relaxed);
+    }
+
     // Strips: apply the fader (ramped across the block so gain changes and
     // mutes never click) and add the result into every routed bus.
     for (std::size_t s = 0; s < strips_; ++s) {
         Strip& st = strip_[s];
-        const float target = st.muted.load(std::memory_order_relaxed)
-                                 ? 0.0F
-                                 : st.gain.load(std::memory_order_relaxed);
+        const bool silenced = st.muted.load(std::memory_order_relaxed) ||
+                              (anySolo && !st.solo.load(std::memory_order_relaxed));
+        const float target = silenced ? 0.0F : st.gain.load(std::memory_order_relaxed);
         const float start = st.current;
         const float step = (target - start) * invFrames;
         st.current = target;

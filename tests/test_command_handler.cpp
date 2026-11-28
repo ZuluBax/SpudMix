@@ -1,0 +1,131 @@
+// Unit tests for the control protocol (CommandHandler).
+#include "api/CommandHandler.hpp"
+
+#include <cmath>
+#include <cstdio>
+#include <string>
+
+namespace {
+int failures = 0;
+#define CHECK(cond)                                                     \
+    do {                                                                \
+        if (!(cond)) {                                                  \
+            std::fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); \
+            ++failures;                                                 \
+        }                                                               \
+    } while (0)
+
+using nlohmann::json;
+using spudmix::CommandHandler;
+using spudmix::MixerCore;
+
+struct Fixture {
+    MixerCore mixer{2, 2};
+    CommandHandler handler{mixer, {"H1", "V1"}, {"A1", "B1"}};
+    json send(const std::string& line) { return handler.handle(line).reply; }
+};
+
+std::string errorOf(const json& reply) { return reply.value("error", std::string()); }
+
+void testGetState() {
+    Fixture f;
+    f.mixer.setRoute(1, 0, true);
+    const json r = f.send(R"({"cmd":"get_state","id":7})");
+    CHECK(r["ok"] == true);
+    CHECK(r["id"] == 7);
+    CHECK(r["state"]["strips"].size() == 2);
+    CHECK(r["state"]["strips"][1]["name"] == "V1");
+    CHECK(r["state"]["strips"][1]["routes"]["A1"] == true);
+    CHECK(r["state"]["strips"][1]["routes"]["B1"] == false);
+    CHECK(r["state"]["buses"][1]["name"] == "B1");
+    CHECK(r["state"]["buses"][0]["gain_db"] == 0.0);
+}
+
+void testSetStripAppliesEverything() {
+    Fixture f;
+    const auto result = f.handler.handle(
+        R"({"cmd":"set_strip","strip":"V1","gain_db":-6,"mute":true,"solo":true,"routes":{"B1":true}})");
+    CHECK(result.reply["ok"] == true);
+    CHECK(result.stateChanged);
+    CHECK(std::fabs(f.mixer.stripGainDb(1) + 6.0F) < 1e-3F);
+    CHECK(f.mixer.stripMuted(1));
+    CHECK(f.mixer.stripSolo(1));
+    CHECK(f.mixer.route(1, 1));
+    CHECK(!f.mixer.stripMuted(0));  // other strip untouched
+    // By index as well as by name.
+    CHECK(f.send(R"({"cmd":"set_strip","strip":0,"mute":true})")["ok"] == true);
+    CHECK(f.mixer.stripMuted(0));
+}
+
+void testSetBus() {
+    Fixture f;
+    CHECK(f.send(R"({"cmd":"set_bus","bus":"A1","gain_db":-10.5,"mute":true})")["ok"] == true);
+    CHECK(std::fabs(f.mixer.busGainDb(0) + 10.5F) < 1e-3F);
+    CHECK(f.mixer.busMuted(0));
+    CHECK(!f.mixer.busMuted(1));
+}
+
+void testRejectsBadInputWithoutPartialChanges() {
+    Fixture f;
+    // Valid mute but invalid gain: NOTHING may be applied.
+    json r = f.send(R"({"cmd":"set_strip","strip":"V1","mute":true,"gain_db":50})");
+    CHECK(r["ok"] == false);
+    CHECK(errorOf(r).find("between -60 and 12") != std::string::npos);
+    CHECK(!f.mixer.stripMuted(1));
+    // Unknown bus in routes, after a valid one: nothing applied.
+    r = f.send(R"({"cmd":"set_strip","strip":"V1","routes":{"A1":true,"Z9":true}})");
+    CHECK(r["ok"] == false);
+    CHECK(!f.mixer.route(1, 0));
+
+    CHECK(f.send("not json")["ok"] == false);
+    CHECK(f.send("[1,2]")["ok"] == false);
+    CHECK(f.send(R"({"nocmd":1})")["ok"] == false);
+    CHECK(errorOf(f.send(R"({"cmd":"explode"})")).find("unknown cmd") != std::string::npos);
+    CHECK(f.send(R"({"cmd":"set_strip","strip":"X9","mute":true})")["ok"] == false);
+    CHECK(f.send(R"({"cmd":"set_strip","strip":2,"mute":true})")["ok"] == false);
+    CHECK(f.send(R"({"cmd":"set_strip","strip":-1,"mute":true})")["ok"] == false);
+    CHECK(f.send(R"({"cmd":"set_strip","strip":"V1","mute":"yes"})")["ok"] == false);
+    CHECK(f.send(R"({"cmd":"set_strip","strip":"V1","gain_db":"loud"})")["ok"] == false);
+    CHECK(f.send(R"({"cmd":"set_strip","strip":"V1"})")["ok"] == false);  // nothing to change
+    CHECK(f.send(R"({"cmd":"set_bus","bus":"B1","gain_db":-61})")["ok"] == false);
+    CHECK(f.send(R"({"cmd":"set_strip","strip":"V1","gain_db":-6,"id":"abc"})")["id"] == "abc");
+    // Error replies must not claim a state change.
+    CHECK(!f.handler.handle(R"({"cmd":"set_bus","bus":"Q"})").stateChanged);
+}
+
+void testSubscribe() {
+    Fixture f;
+    auto r = f.handler.handle(R"({"cmd":"subscribe"})");
+    CHECK(r.subscribeMeters.has_value() && *r.subscribeMeters);
+    r = f.handler.handle(R"({"cmd":"subscribe","meters":false})");
+    CHECK(r.subscribeMeters.has_value() && !*r.subscribeMeters);
+    CHECK(!f.handler.handle(R"({"cmd":"get_state"})").subscribeMeters.has_value());
+}
+
+void testMetersInDb() {
+    Fixture f;
+    f.mixer.setRoute(1, 1, true);
+    float left[4] = {0.5F, 0.5F, 0.5F, 0.5F};
+    const float* in[4] = {nullptr, nullptr, left, nullptr};
+    float o[4][4] = {};
+    float* out[4] = {o[0], o[1], o[2], o[3]};
+    f.mixer.process(in, out, 4);
+    const json m = f.handler.takeMeters();
+    CHECK(m["event"] == "meters");
+    CHECK(std::fabs(m["strips"][1][0].get<double>() + 6.0) < 0.1);  // 0.5 = -6 dB
+    CHECK(m["strips"][1][1] == -96.0);                              // silent channel
+    CHECK(std::fabs(m["buses"][1][0].get<double>() + 6.0) < 0.1);
+    CHECK(f.handler.takeMeters()["strips"][1][0] == -96.0);         // reset after read
+}
+}  // namespace
+
+int main() {
+    testGetState();
+    testSetStripAppliesEverything();
+    testSetBus();
+    testRejectsBadInputWithoutPartialChanges();
+    testSubscribe();
+    testMetersInDb();
+    if (failures == 0) std::puts("All CommandHandler tests passed.");
+    return failures == 0 ? 0 : 1;
+}

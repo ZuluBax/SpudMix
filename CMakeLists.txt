@@ -21,9 +21,15 @@ pkg_check_modules(PIPEWIRE REQUIRED IMPORTED_TARGET libpipewire-0.3>=1.0)
 
 add_compile_options(-Wall -Wextra -Wpedantic -Wshadow -Wconversion -Wno-sign-conversion)
 
+find_package(nlohmann_json 3.10 REQUIRED)
+
 # Pure DSP/mixing core: no PipeWire, unit-testable.
 add_library(spudmix_core STATIC src/audio/MixerCore.cpp)
 target_include_directories(spudmix_core PUBLIC src)
+
+# Control protocol (pure, no sockets).
+add_library(spudmix_api STATIC src/api/CommandHandler.cpp)
+target_link_libraries(spudmix_api PUBLIC spudmix_core nlohmann_json::nlohmann_json)
 
 # PipeWire integration.
 add_library(spudmix_pw STATIC
@@ -36,7 +42,10 @@ target_link_libraries(spudmix_pw PUBLIC spudmix_core PkgConfig::PIPEWIRE)
 target_compile_options(spudmix_pw PRIVATE -Wno-pedantic -Wno-missing-field-initializers)
 
 add_executable(spudmix-engine src/main.cpp)
-target_link_libraries(spudmix-engine PRIVATE spudmix_pw)
+target_sources(spudmix_api PRIVATE src/api/ControlServer.cpp)
+target_link_libraries(spudmix_api PUBLIC PkgConfig::PIPEWIRE)
+target_compile_options(spudmix_api PRIVATE -Wno-pedantic -Wno-missing-field-initializers)
+target_link_libraries(spudmix-engine PRIVATE spudmix_pw spudmix_api)
 target_compile_options(spudmix-engine PRIVATE -Wno-pedantic -Wno-missing-field-initializers)
 
 include(CTest)
@@ -45,6 +54,34 @@ if(BUILD_TESTING)
   target_link_libraries(test_mixer_core PRIVATE spudmix_pw)
   target_compile_options(test_mixer_core PRIVATE -Wno-pedantic)
   add_test(NAME mixer_core COMMAND test_mixer_core)
+  add_executable(test_command_handler tests/test_command_handler.cpp)
+  target_link_libraries(test_command_handler PRIVATE spudmix_api)
+  add_test(NAME command_handler COMMAND test_command_handler)
 endif()
 
 install(TARGETS spudmix-engine RUNTIME DESTINATION bin)
+
+# ---- GUI (Qt 6 / QML) ----
+option(SPUDMIX_BUILD_GUI "Build the Qt 6 mixer window" ON)
+if(SPUDMIX_BUILD_GUI)
+  find_package(Qt6 6.5 REQUIRED COMPONENTS Quick QuickControls2 Network)
+  qt_standard_project_setup(REQUIRES 6.5)
+  qt_policy(SET QTP0004 NEW)  # generate qmldir for the qml/ subfolder
+  qt_add_executable(spudmix src/gui/main.cpp src/gui/EngineClient.cpp src/gui/EngineClient.hpp)
+  set_source_files_properties(src/gui/qml/Theme.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
+  qt_add_qml_module(spudmix
+    URI SpudMix
+    VERSION 1.0
+    RESOURCE_PREFIX /qt/qml
+    QML_FILES
+      src/gui/qml/Main.qml
+      src/gui/qml/ChannelStrip.qml
+      src/gui/qml/LevelMeter.qml
+      src/gui/qml/MixButton.qml
+      src/gui/qml/Theme.qml)
+  target_include_directories(spudmix PRIVATE src/gui)
+  target_link_libraries(spudmix PRIVATE Qt6::Quick Qt6::QuickControls2 Qt6::Network)
+  # Qt's own headers trip -Wconversion; keep it for our engine code only.
+  target_compile_options(spudmix PRIVATE -Wno-conversion -Wno-shadow)
+  install(TARGETS spudmix RUNTIME DESTINATION bin)
+endif()

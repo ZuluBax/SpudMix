@@ -3,7 +3,7 @@
 Status values: **planned** · **in development** · **implemented** · **tested**
 ("tested" means it has been verified on real hardware or a real PipeWire graph.)
 
-Last updated: 2026-11-28 (Stage 1 prototype)
+Last updated: 2026-11-28 (Stage 2 first pass)
 
 ## Audio foundation (Stage 1)
 
@@ -22,18 +22,23 @@ Last updated: 2026-11-28 (Stage 1 prototype)
 
 ## Mixer interface (Stage 2)
 
-| Feature | Potato | Status |
-|---------|--------|--------|
-| Qt 6 / QML main window | ✓ | planned |
-| Channel strips with labels | ✓ | planned |
-| Gain faders (-60 to +12 dB) | ✓ | implemented in engine (clamped to +12 dB), no UI |
-| Live VU / peak meters | ✓ | implemented in engine (console), no UI |
-| Mute | ✓ | implemented in engine, no UI |
-| Solo | ✓ | planned |
-| Routing buttons A1–A5, B1–B3 per strip | ✓ | implemented in engine (bitmask), no UI |
-| Mono button per strip / bus | ✓ | planned |
-| Pan / stereo position | ✓ | planned |
-| Engine ↔ GUI control socket | n/a | planned |
+| Feature | Potato | Status | Notes |
+|---------|--------|--------|-------|
+| Engine ↔ GUI control socket | n/a | **tested** | Private (0600), single-instance lock, validated JSON. `control_test.py` |
+| Commands change the real audio | n/a | **tested** | Gain -6 dB, mute, route off and bus mute measured on a recording |
+| Qt 6 / QML main window | ✓ | **tested** | Rendered and checked by screenshot (offscreen) |
+| Channel strips with labels | ✓ | **tested** | Screenshot shows H1/V1/A1/B1 |
+| Gain faders (-60 to +12 dB) | ✓ | implemented | Double-click = 0 dB. Not yet clicked by a person |
+| Live VU / peak meters | ✓ | **tested** | 30/s. Screenshot shows L/R levels during playback |
+| Mute | ✓ | implemented (GUI) / **tested** (engine) | |
+| Solo | ✓ | implemented (GUI) / **tested** (engine) | |
+| Routing buttons per strip | ✓ | implemented (GUI) / **tested** (engine) | |
+| GUI reconnects when engine starts later | n/a | **tested** | |
+| Closing GUI keeps audio running | n/a | **tested** | Engine is a separate process |
+| Bus meter when bus has no device attached | ✓ | planned | Currently empty (engine skips unattached buses) |
+| Mono button per strip / bus | ✓ | planned | |
+| Pan / stereo position | ✓ | planned | |
+| Rename strips (labels) | ✓ | planned | |
 
 ## Full routing (Stage 3)
 

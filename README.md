@@ -1,38 +1,94 @@
-# SpudMix
+# SpudMix 🥔🎚️
 
-A virtual audio mixer for Linux (PipeWire), aiming for full feature parity with
-VB-Audio VoiceMeeter Potato: 8 input strips, 8 buses, effects, network audio,
-macros, MIDI and remote control. The first target is Bazzite.
+**A virtual audio mixer for Linux, built on PipeWire.**
 
-> **Status: Stage 1 prototype.** A working command-line audio engine. There is no GUI yet.
-> See [docs/DEVELOPMENT_PLAN.md](docs/DEVELOPMENT_PLAN.md) → "Where we left off".
+SpudMix lets you mix and route all the audio on your PC: microphones, games, music,
+browser and voice chat. You can send each source to any combination of outputs
+(speakers, headset, stream, Discord) at its own volume, with live level meters.
 
-## What works today
+It aims to be a full Linux alternative to **VoiceMeeter Potato**, a popular Windows
+mixer that doesn't run on Linux.
 
-- Lists your audio devices.
-- Creates **SpudMix V1** (send app audio into it) and **SpudMix B1** (use it as a
-  microphone in Discord, OBS and similar apps).
-- Mixes V1 and an optional hardware mic (H1) into bus B1, and V1 into an optional
-  hardware output (A1), with live level meters in the terminal.
-- Re-connects automatically when a device appears. Cleans up fully on exit or crash.
+> SpudMix is an independent open-source project. It is **not affiliated with or
+> endorsed by VB-Audio**. "VoiceMeeter" is a trademark of VB-Audio Software, and
+> is used here only to describe the feature set we are aiming for.
 
-## Quick start
+## Who is it for?
 
-```bash
-./scripts/build.sh                                    # build + unit tests (needs spudmix-dev distrobox)
-~/.cache/spudmix-build/spudmix-engine --list
-~/.cache/spudmix-build/spudmix-engine --hw-in <mic-node-name>
-./tests/integration/passthrough_test.sh               # real audio check, silent on speakers
+- **Streamers:** send game audio and mic to OBS, but keep music off the stream.
+- **Gamers on Linux** (Bazzite, SteamOS-like distros, Fedora): one place to control every sound.
+- **Voice chat users:** feed Discord a clean mic mix that includes a soundboard or music.
+- **Anyone moving from Windows** who misses VoiceMeeter.
+
+## Status
+
+🚧 **Early development, not ready for everyday use yet.**
+
+| Stage | What | Status |
+|-------|------|--------|
+| 1 | Audio engine: PipeWire connection, virtual devices, routing | ✅ Done |
+| 2 | Mixer window: faders, meters, mute/solo, routing buttons | 🟡 First version working |
+| 3 | Full layout: 8 inputs, 8 buses (A1–A5, B1–B3) | Planned |
+| 4 | Effects: EQ, compressor, gate, noise suppression, limiter, reverb | Planned |
+| 5 | VBAN network audio, macro buttons, MIDI, remote API, hotkeys | Planned |
+| 6 | Profiles, autostart, device recovery, installer | Planned |
+
+Every target feature and its status: [docs/FEATURE_CHECKLIST.md](docs/FEATURE_CHECKLIST.md)
+
+### What works today
+
+- Creates **SpudMix V1**, a virtual input you can pick as an output in any app.
+- Creates **SpudMix B1**, a virtual microphone for Discord, OBS and similar apps.
+- Mixes V1 and a hardware mic, and routes them to B1 and/or your speakers.
+- A mixer window with faders, live meters, mute, solo and routing.
+- If the engine stops or crashes, its devices are removed. Your normal default speakers and mic are never changed.
+
+## How it works
+
+```
+apps ──► "SpudMix V1" ──┐                          ┌──► speakers / headset (A buses)
+mic ────────────────────┼──► SpudMix engine (mix) ─┤
+                        │                          └──► "SpudMix B1" ──► Discord / OBS (B buses)
+mixer window ◄─────────── private control socket ──►
 ```
 
-Full setup: [docs/INSTALLATION.md](docs/INSTALLATION.md)
+- One engine process does all the mixing in a single PipeWire real-time callback.
+  This keeps every output in sync with no added delay.
+- The mixer window is a separate program. Closing it never cuts your audio.
+- Details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
+
+## Building from source
+
+Requirements: Linux with **PipeWire 1.0+**, CMake, a C++20 compiler, Qt 6.5+ and nlohmann/json.
+On Bazzite and other immutable systems, use a distrobox. See
+[docs/INSTALLATION.md](docs/INSTALLATION.md).
+
+```bash
+./scripts/build.sh                                  # build + unit tests
+./scripts/run.sh                                    # start the engine and open the mixer
+~/.cache/spudmix-build/spudmix-engine --list        # list your audio devices
+```
+
+Tests:
+
+```bash
+./tests/integration/passthrough_test.sh             # real audio through SpudMix (silent on speakers)
+python3 -I tests/integration/control_test.py        # control commands really change the audio
+./scripts/asan-check.sh                             # all tests with memory-error detection
+```
 
 ## Documentation
 
-- [Architecture](docs/ARCHITECTURE.md): how it works and why
-- [Feature checklist](docs/FEATURE_CHECKLIST.md): every Potato feature and its status
+- [Architecture](docs/ARCHITECTURE.md): design and key decisions
+- [Feature checklist](docs/FEATURE_CHECKLIST.md): every target feature and its status
 - [Development plan](docs/DEVELOPMENT_PLAN.md): stages, next steps and risks
+- [Control protocol](docs/CONTROL_PROTOCOL.md): script the mixer over its local socket
+- [Installation](docs/INSTALLATION.md): building and running
 
 ## Tech
 
-C++20 · libpipewire 1.6 · CMake + Ninja · Qt 6/QML (from Stage 2) · JSON config
+C++20 · PipeWire (libpipewire 1.6) · Qt 6 / QML · CMake + Ninja · JSON
+
+## Licence
+
+[MIT](LICENSE)
