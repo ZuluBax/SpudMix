@@ -71,7 +71,7 @@ Statement parse(const std::string& text) {
 
 bool isBoolProperty(const std::string& p, bool isStrip) {
     if (p == "mute") return true;
-    if (isStrip) return p == "solo" || (p.size() == 2 && (p[0] == 'a' || p[0] == 'b') && std::isdigit(static_cast<unsigned char>(p[1])));
+    if (isStrip) return p == "solo" || p == "limiter" || (p.size() == 2 && (p[0] == 'a' || p[0] == 'b') && std::isdigit(static_cast<unsigned char>(p[1])));
     return p == "limiter";
 }
 
@@ -80,6 +80,16 @@ std::pair<float, float> rangeOf(const std::string& p) {
     if (p == "gain") return {kFaderMinDb, kFaderMaxDb};
     if (p.rfind("eq.", 0) == 0) return {kEqMinDb, kEqMaxDb};
     return {0.0F, kKnobMax};
+}
+
+// Bus EQ band for "eq.<x>": 1..6, or the old 3-band names (low = 1, mid = 4, high = 6).
+std::string busEqBand(const std::string& p) {
+    const std::string b = p.substr(3);
+    if (b == "low") return "1";
+    if (b == "mid") return "4";
+    if (b == "high") return "6";
+    if (b.size() == 1 && b[0] >= '1' && b[0] <= '6') return b;
+    throw std::invalid_argument("unknown property \"" + p + "\" (bus EQ bands are EQ.1 to EQ.6)");
 }
 
 float number(const std::string& v) {
@@ -109,7 +119,10 @@ json current(const json& state, const Statement& st) {
     };
     if (p == "gain") return field(*item, "gain_db");
     if (p == "mute" || p == "solo" || p == "limiter") return field(*item, p);
-    if (p.rfind("eq.", 0) == 0) return field(field(*item, "eq"), p.substr(3));
+    if (p.rfind("eq.", 0) == 0) {
+        if (!st.isStrip) return field(field(field(*item, "eq"), busEqBand(p)), "gain");
+        return field(field(*item, "eq"), p.substr(3));
+    }
     if (st.isStrip && item->contains("fx") && (*item)["fx"].contains(p)) return (*item)["fx"][p];
     if (st.isStrip && item->contains("routes")) {
         std::string bus = p;
@@ -159,6 +172,7 @@ json buildRequest(const Statement& st, const json& state, std::optional<float> m
     }
     v = std::round(v * 10.0F) / 10.0F;
     if (p == "gain") req["gain_db"] = v;
+    else if (p.rfind("eq.", 0) == 0 && !st.isStrip) req["eq"] = {{busEqBand(p), {{"gain", v}}}};
     else if (p.rfind("eq.", 0) == 0) req["eq"] = {{p.substr(3), v}};
     else req["fx"] = {{p, v}};
     return req;

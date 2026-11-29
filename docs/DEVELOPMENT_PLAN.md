@@ -9,12 +9,16 @@
 - All automated tests pass: 9 test suites (incl. GUI window tests) and 6 end-to-end tests on real PipeWire,
   ALSA and sockets. Everything except the systemd test also passes under AddressSanitizer/UBSan.
 - **Not verified yet (needs a person or a risky action):**
-  1. The owner is now trying the GUI by hand; faders fixed and confirmed sliding by hand; other controls still awaiting their feedback.
+  1. The owner is now trying the GUI by hand; faders, mute, solo, routing, FX panel (gate, denoise, delay, reverb, EQ) and bus controls all confirmed working by hand on 2026-11-29. Still untried by hand: macros, Settings tabs (VBAN, remote, MIDI, hotkeys), profiles.
   2. KDE's hotkey dialog (needs a person to confirm).
   3. Recovery after a PipeWire restart or sleep/resume (not tested, to avoid cutting live audio).
   4. A 1-hour run with several devices (only 60 s so far).
 - **Known, not reproduced:** a one-off engine exit code 143 during Stage 3 testing (8 retries clean).
-- **Backlog:** recorder/player, 6-band parametric bus EQ, shared FX send/return buses, LV2 inserts,
+- **0.7.0 (2026-11-29): more filters.** Mic: low cut, de-esser, mic limiter; advanced settings for
+  every effect; output buses: 6-band EQ. Unit, window and live PipeWire tests pass; CPU 4.3 % of one
+  core with everything on. **Not yet tried by hand by the owner.**
+- **Backlog:** recorder/player, auto level (AGC), 6-band mic EQ, voice changer, output loudness /
+  stereo / headphone surround, effect presets, shared FX send/return buses, LV2 inserts,
   VBAN resampling, MIDI over VBAN, Flatpak, choosing the clock master device, bus modes.
 - **Decided:** MIT licence, public repo at github.com/ZuluBax/SpudMix (2026-11-28). The VBAN base
   protocol is "free to use AS IS" (VB-Audio spec rev 13, licensing section).

@@ -52,6 +52,8 @@ public:
 
     [[nodiscard]] CommandResult handle(std::string_view line);
     [[nodiscard]] nlohmann::json state() const;
+    // Effect limits (ranges, units, EQ band types) for building controls.
+    [[nodiscard]] static nlohmann::json capabilities();
     // Peak levels in dB since the last call; resets the mixer's peak meters.
     [[nodiscard]] nlohmann::json takeMeters();
     [[nodiscard]] nlohmann::json devicesJson() const;

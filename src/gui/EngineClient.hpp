@@ -26,6 +26,8 @@ class EngineClient : public QObject {
     Q_PROPERTY(QVariantList inputDevices READ inputDevices NOTIFY devicesChanged)
     Q_PROPERTY(QVariantList outputDevices READ outputDevices NOTIFY devicesChanged)
     Q_PROPERTY(bool denoiseAvailable READ denoiseAvailable NOTIFY stateChanged)
+    // Effect limits from the engine (ranges, units, EQ band types).
+    Q_PROPERTY(QVariantMap capabilities READ capabilities NOTIFY stateChanged)
     Q_PROPERTY(QVariantList macros READ macros NOTIFY macrosChanged)
     Q_PROPERTY(QVariantMap vban READ vban NOTIFY settingsChanged)
     Q_PROPERTY(QVariantMap remote READ remote NOTIFY settingsChanged)
@@ -46,6 +48,7 @@ public:
     [[nodiscard]] QVariantList inputDevices() const { return inputDevices_; }
     [[nodiscard]] QVariantList outputDevices() const { return outputDevices_; }
     [[nodiscard]] bool denoiseAvailable() const { return denoiseAvailable_; }
+    [[nodiscard]] QVariantMap capabilities() const { return capabilities_; }
     [[nodiscard]] QVariantList macros() const { return macros_; }
     [[nodiscard]] QVariantMap vban() const { return vban_; }
     [[nodiscard]] QVariantMap remote() const { return remote_; }
@@ -64,6 +67,13 @@ public:
     Q_INVOKABLE void setStripEq(int strip, const QString& band, double db);
     Q_INVOKABLE void setStripFx(int strip, const QString& effect, double amount);
     Q_INVOKABLE void setBusEq(int bus, const QString& band, double db);
+    Q_INVOKABLE void setStripLimiter(int strip, bool on);
+    // One advanced setting, e.g. ("comp", "ratio", 4). Makes the effect custom.
+    Q_INVOKABLE void setStripFxParam(int strip, const QString& effect, const QString& key, double value);
+    // Back to the settings that follow the knob.
+    Q_INVOKABLE void resetStripFx(int strip, const QString& effect);
+    // One field of a bus EQ band (band 1..6; field type/freq/gain/q).
+    Q_INVOKABLE void setBusEqBand(int bus, int band, const QString& field, const QVariant& value);
     Q_INVOKABLE void setBusLimiter(int bus, bool on);
     // Generic command (macros, VBAN, MIDI, remote). Errors appear in lastError.
     Q_INVOKABLE void command(const QVariantMap& request);
@@ -101,6 +111,7 @@ private:
     QVariantList inputDevices_;
     QVariantList outputDevices_;
     bool denoiseAvailable_ = false;
+    QVariantMap capabilities_;
     QVariantList macros_;
     QVariantMap vban_;
     QVariantMap remote_;

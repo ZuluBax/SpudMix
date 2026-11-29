@@ -30,7 +30,15 @@ json ProfileManager::capture() const {
     json strips = json::array();
     for (const json& s : state["strips"]) {
         json entry = {{"name", s["name"]}, {"gain_db", s["gain_db"]}, {"mute", s["mute"]}, {"solo", s["solo"]},
-                      {"routes", s["routes"]}, {"eq", s["eq"]}, {"fx", s["fx"]}};
+                      {"routes", s["routes"]}, {"eq", s["eq"]}, {"fx", s["fx"]}, {"limiter", s["limiter"]}};
+        // Advanced settings: custom ones are saved, the rest as null ("automatic"),
+        // so loading a profile also undoes custom settings it did not have.
+        json adv = json::object();
+        for (const auto& [effect, params] : s["fx_params"].items()) {
+            const bool isCustom = std::find(s["fx_custom"].begin(), s["fx_custom"].end(), effect) != s["fx_custom"].end();
+            adv[effect] = isCustom ? params : json(nullptr);
+        }
+        entry["fx_adv"] = adv;
         if (s["kind"] == "hardware") entry["device"] = s["device"];
         strips.push_back(entry);
     }
@@ -68,7 +76,7 @@ std::vector<std::string> ProfileManager::apply(const json& profile) {
             const int idx = indexOf(state[kind], entry["name"]);
             if (idx < 0) { problems.push_back("unknown " + std::string(isStrip ? "strip " : "bus ") + entry["name"].dump()); continue; }
             json req = {{"cmd", isStrip ? "set_strip" : "set_bus"}, {isStrip ? "strip" : "bus", entry["name"]}};
-            for (const char* key : {"gain_db", "mute", "solo", "routes", "eq", "fx", "limiter"}) {
+            for (const char* key : {"gain_db", "mute", "solo", "routes", "eq", "fx", "fx_adv", "limiter"}) {
                 if (entry.contains(key)) req[key] = entry[key];
             }
             if (req.contains("fx") && req["fx"].is_object() && !denoiseOk) req["fx"].erase("denoise");

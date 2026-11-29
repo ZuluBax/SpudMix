@@ -54,7 +54,7 @@ PipeWire-based desktops, with Bazzite as the first target.
 | `src/routing/` | `VirtualDevice` | 1 ✅ | Creates virtual inputs (Audio/Sink) and outputs (Audio/Source/Virtual) |
 | `src/routing/` | `LinkManager` | 1 ✅ | Named desired wires; re-created when devices reappear, torn down when replaced |
 | `src/routing/` | `EngineRouting` | 3 ✅ | `DeviceRouter` implementation: lists devices, wires H strips / A buses to chosen devices |
-| `src/effects/` | `Dsp.hpp`, `ChannelFx`, `Denoiser` | 4 ✅ | Biquad EQ, gate, compressor, limiter, delay, Freeverb; RNNoise denoiser via dlopen; strip and bus chains with atomic settings |
+| `src/effects/` | `Dsp.hpp`, `ChannelFx`, `Denoiser` | 4 ✅ | Biquad EQ, low cut, de-esser, gate, compressor, limiter, delay, Freeverb; RNNoise denoiser via dlopen; strip chain (knob → settings mapping on the control thread, RT only reads finished settings) and bus chain (6-band EQ, limiter) |
 | `src/network/` | `VbanManager`, `VbanPacket`, `SpscRing` | 5 ✅ | VBAN out/in via lock-free rings + sender thread; strict packet codec; VBAN-TEXT |
 | `src/midi/` | `MidiManager` | 5 ✅ | ALSA sequencer client, hot-plug auto-connect, learn, mappings |
 | `src/macros/` | `MacroManager` | 5 ✅ | Push/toggle macro buttons running scripts |

@@ -30,9 +30,9 @@ Last updated: 2026-11-28 (Stage 6 complete, version 0.6.0)
 | Channel strips with labels | ✓ | **tested** | Screenshot shows H1/V1/A1/B1 |
 | Gain faders (-60 to +12 dB) | ✓ | **tested** | Mouse-drag test in `tests/qml` and confirmed by hand by the owner (2026-11-29); dB scale + live level number. 0.6.0 faders did not slide (fixed in 0.6.1) |
 | Live VU / peak meters | ✓ | **tested** | 30/s. Screenshot shows L/R levels during playback |
-| Mute | ✓ | implemented (GUI) / **tested** (engine) | |
-| Solo | ✓ | implemented (GUI) / **tested** (engine) | |
-| Routing buttons per strip | ✓ | implemented (GUI) / **tested** (engine) | |
+| Mute | ✓ | **tested** | Engine tests + confirmed by hand in the GUI (2026-11-29) |
+| Solo | ✓ | **tested** | Engine tests + confirmed by hand in the GUI (2026-11-29) |
+| Routing buttons per strip | ✓ | **tested** | Engine tests + confirmed by hand in the GUI (2026-11-29) |
 | GUI reconnects when engine starts later | n/a | **tested** | |
 | Closing GUI keeps audio running | n/a | **tested** | Engine is a separate process |
 | Bus meter when bus has no device attached | ✓ | **tested** | Scratch buffers; `routing_test.py` |
@@ -62,14 +62,18 @@ Last updated: 2026-11-28 (Stage 6 complete, version 0.6.0)
 | Feature | Potato | Status | Notes |
 |---------|--------|--------|-------|
 | Strip EQ: bass / mid / treble (±12 dB) | ✓ | **tested** | 10 kHz tone cut by 10.8 dB at treble -12 |
-| Bus EQ: bass / mid / treble | ✓ (6-band parametric) | **tested** (unit) | Potato's 6-band parametric bus EQ: planned |
-| Compressor (0–10 knob) | ✓ | **tested** | 4:1 at -20 dB measured within 1.2 dB |
+| Bus EQ: 6-band parametric (type, freq, gain, Q per band) | ✓ | **tested** | 0.7. Live: band 4 -9 dB cuts 1 kHz by 7.8 dB; band 1 as low cut removes 40 Hz by 23 dB. Old 3-band settings map to bands 1/4/6 |
+| Low cut (high-pass, 24 dB/oct) | ✓ (in EQ) | **tested** | 0.7. Live: 40 Hz rumble -41 dB, 1 kHz voice ±0.00 dB |
+| De-esser | – | **tested** | 0.7. Live: 8 kHz "sss" -13.7 dB, 1 kHz voice ±0.00 dB; unit test: untouched when no sibilance |
+| Mic limiter (per strip, optional) | – | **tested** | 0.7. Live: -2 dBFS limited to exactly -12.00 dBFS with a -12 dB ceiling |
+| Advanced effect settings (custom / auto) | partial | **tested** | 0.7. Live: custom 20:1 compressor 22.5 dB harder than auto; GUI "Advanced" + "Auto" covered by window tests. Not yet tried by hand |
+| Compressor (0–10 knob) | ✓ | **tested** | 4:1 at -20 dB measured within 1.2 dB. Advanced: threshold, ratio, attack, release, makeup |
 | Noise gate (0–10 knob) | ✓ | **tested** | -60 dB hum gated to silence, -20 dB passes |
 | Noise suppression (denoiser) | ✓ | **tested** | RNNoise, loaded only if installed: -37.6 dB on steady noise |
 | Limiter on every bus (on by default, -1 dBFS) | ✓ | **tested** | Output can never exceed the ceiling; clips when switched off |
 | Reverb (0–10 knob) | ✓ (FX send) | **tested** | Freeverb per strip (insert, not a shared send/return bus) |
 | Delay / echo (0–10 knob) | ✓ (FX send) | **tested** | 300 ms, per strip (insert) |
-| FX panel in the GUI | n/a | **tested** (screenshot) | Sliders reflect engine state; FX button lights when in use |
+| FX panel in the GUI | n/a | **tested** (by hand 2026-11-29) | Sliders reflect engine state; FX button lights when in use |
 | Shared FX send/return buses, as in Potato | ✓ | planned | |
 | Stereo effects / "Intellipan" | ✓ | planned | |
 | Plugin inserts (LV2) | VST insert | planned | |

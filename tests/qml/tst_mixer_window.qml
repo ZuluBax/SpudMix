@@ -93,6 +93,91 @@ TestCase {
         verify((EngineClient.strips[0].fx.comp ?? 0) > 5, "comp only reached " + EngineClient.strips[0].fx.comp)
     }
 
+    function openFx(stripName) {
+        const strip = stripNamed(stripName)
+        mouseClick(find(strip, x => x.text === "FX" && x.toString().startsWith("MixButton")))
+        const panel = Array.from(strip.data).find(x => x.toString().startsWith("FxPanel"))
+        tryVerify(() => panel && panel.opened, 1000, "FX panel did not open")
+        return panel
+    }
+    function sliderNamed(panel, name) {
+        return find(panel.contentItem, x => x.toString().startsWith("Slider") && x.Accessible.name === name && x.visible)
+    }
+    function dragAcross(s, toFraction) {
+        const y = s.height / 2
+        mousePress(s, 2, y)
+        for (let x = 2; x < s.width * toFraction; x += 6) mouseMove(s, x, y, 5)
+        mouseRelease(s, s.width * toFraction, y)
+    }
+
+    function test_new_mic_filters_and_limiter() {
+        const panel = openFx("H1")
+        const lowcut = sliderNamed(panel, "H1 Low cut")
+        const deess = sliderNamed(panel, "H1 De-esser")
+        verify(lowcut !== null && deess !== null, "new filter knobs missing")
+        dragAcross(lowcut, 0.5)
+        verify(EngineClient.strips[0].fx.lowcut > 3, "low cut only reached " + EngineClient.strips[0].fx.lowcut)
+        dragAcross(deess, 0.8)
+        verify(EngineClient.strips[0].fx.deess > 6)
+        const lim = find(panel.contentItem, x => x.toString().startsWith("Switch") && x.Accessible.name === "H1 mic limiter")
+        verify(lim !== null)
+        mouseClick(lim)
+        compare(EngineClient.strips[0].limiter, true)
+        compare(lim.checked, true)
+        // Advanced settings are hidden until asked for.
+        compare(sliderNamed(panel, "H1 Ratio"), null)
+    }
+
+    function test_advanced_custom_and_auto() {
+        const panel = openFx("H1")
+        const adv = find(panel.contentItem, x => x.toString().startsWith("Switch") && x.Accessible.name === "H1 advanced settings")
+        mouseClick(adv)
+        tryVerify(() => sliderNamed(panel, "H1 Ratio") !== null, 1000, "advanced ratio slider did not appear")
+        const ratio = sliderNamed(panel, "H1 Ratio")
+        const threshold = sliderNamed(panel, "H1 Threshold")
+        // Layout positions settle after the next polish, so wait for them.
+        tryVerify(() => threshold.mapToItem(panel.contentItem, 0, 0).y < ratio.mapToItem(panel.contentItem, 0, 0).y, 1000,
+                  "settings not in the engine's order (threshold should come before ratio)")
+        dragAcross(ratio, 0.6)
+        const r = EngineClient.strips[0].fx_params.comp.ratio
+        verify(r > 8 && r < 15, "ratio was " + r)
+        compare(r, Math.round(r * 2) / 2)  // tidy 0.5 steps reach the engine
+        verify(EngineClient.strips[0].fx_custom.indexOf("comp") >= 0)
+        const auto = find(panel.contentItem, x => x.toString().startsWith("Button") && x.Accessible.name === "H1 Comp back to automatic")
+        tryVerify(() => auto !== null && auto.visible, 1000, "Auto button not shown for custom settings")
+        mouseClick(auto)
+        compare(EngineClient.strips[0].fx_custom.indexOf("comp"), -1)
+        compare(EngineClient.strips[0].fx_params.comp.ratio, 1.5)
+        // A frequency slider uses a log scale: halfway is the geometric middle (~89 Hz for 20-400 Hz).
+        const freq = sliderNamed(panel, "H1 Cut below")
+        dragAcross(freq, 0.5)
+        const f = EngineClient.strips[0].fx_params.lowcut.freq
+        verify(f > 60 && f < 130, "log-scale midpoint gave " + f + " Hz")
+        verify(panel.opened, "panel closed while editing")
+    }
+
+    function test_bus_six_band_eq() {
+        const panel = openFx("A1")
+        const bands = []
+        for (let b = 1; b <= 6; ++b) {
+            const s = find(panel.contentItem, x => x.toString().startsWith("Slider") && x.visible &&
+                                                   x.Accessible.name.startsWith("A1 " + b + "  "))
+            verify(s !== null, "band " + b + " slider missing")
+            bands.push(s)
+        }
+        dragAcross(bands[3], 0.9)  // band 4 up
+        verify(EngineClient.buses[0].eq["4"].gain > 6, "band 4 gain " + EngineClient.buses[0].eq["4"].gain)
+        compare(EngineClient.buses[0].eq["3"].gain, 0)
+        mouseClick(find(panel.contentItem, x => x.toString().startsWith("Switch") && x.Accessible.name === "A1 advanced settings"))
+        const type6 = find(panel.contentItem, x => x.toString().startsWith("ComboBox") && x.Accessible.name === "A1 band 6 type")
+        tryVerify(() => type6 !== null && type6.visible, 1000, "band type picker not shown")
+        type6.activated(4)  // "High cut"
+        compare(EngineClient.buses[0].eq["6"].type, "high_cut")
+        compare(type6.currentIndex, 4)
+        // A cut band has no gain: its gain slider is disabled.
+        tryVerify(() => !bands[5].parent.enabled, 1000, "gain slider still enabled for a cut band")
+    }
+
     function test_push_macro_releases() {
         const btn = find(win.contentItem, x => x.text === "Talk" && x.toString().startsWith("Button"))
         verify(btn !== null)

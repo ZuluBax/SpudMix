@@ -21,6 +21,8 @@ int main(int argc, char* argv[]) {
     parser.addOption(screenshot);
     const QCommandLineOption openFx("open-fx", "Open the effects panel of a strip/bus on start (QA).", "name");
     parser.addOption(openFx);
+    const QCommandLineOption fxAdvanced("fx-advanced", "With --open-fx: show the advanced settings (QA).");
+    parser.addOption(fxAdvanced);
     const QCommandLineOption openSettings("open-settings", "Open the settings window on start (QA).");
     parser.addOption(openSettings);
     parser.process(app);
@@ -28,7 +30,8 @@ int main(int argc, char* argv[]) {
     QQmlApplicationEngine engine;
     QObject::connect(&engine, &QQmlApplicationEngine::objectCreationFailed, &app,
                      [] { QCoreApplication::exit(1); }, Qt::QueuedConnection);
-    engine.setInitialProperties({{"openFxFor", parser.value(openFx)}, {"openSettings", parser.isSet(openSettings)}});
+    engine.setInitialProperties({{"openFxFor", parser.value(openFx)}, {"openSettings", parser.isSet(openSettings)},
+                                  {"openFxAdvanced", parser.isSet(fxAdvanced)}});
     engine.loadFromModule("SpudMix", "Main");
 
     if (parser.isSet(screenshot) && !engine.rootObjects().isEmpty()) {

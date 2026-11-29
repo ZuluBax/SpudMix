@@ -21,19 +21,31 @@ Rectangle {
     property var deviceOptions: []
     property var eq: ({ low: 0, mid: 0, high: 0 })
     property var fx: ({})
+    property var fxParams: ({})
+    property var fxCustom: []
+    property var caps: ({})
     property bool limiter: true
     property bool denoiseAvailable: false
-    // FX button lights up when any effect is in use.
-    readonly property bool fxInUse: (eq.low ?? 0) !== 0 || (eq.mid ?? 0) !== 0 || (eq.high ?? 0) !== 0 ||
-                                    Object.values(fx).some(v => v > 0)
+    // FX button lights up when any effect is in use. (The bus limiter is on by
+    // default, so it does not count; the mic limiter does.)
+    readonly property bool fxInUse: isBus
+        ? Object.values(eq).some(b => b && (b.gain !== 0 || b.type === "low_cut" || b.type === "high_cut"))
+        : (eq.low ?? 0) !== 0 || (eq.mid ?? 0) !== 0 || (eq.high ?? 0) !== 0 ||
+          Object.values(fx).some(v => v > 0) || limiter
 
     signal gainMoved(real db)
     signal deviceChosen(string device)
     signal eqMoved(string band, real db)
     signal fxMoved(string effect, real amount)
+    signal fxParamMoved(string effect, string key, real value)
+    signal fxReset(string effect)
     signal limiterToggled(bool on)
+    signal busEqMoved(int band, string field, var value)
 
-    Component.onCompleted: if (Window.window && Window.window.openFxFor === name) fxPanel.open()
+    Component.onCompleted: if (Window.window && Window.window.openFxFor === name) {
+        fxPanel.advanced = Window.window.openFxAdvanced
+        fxPanel.open()
+    }
 
     FxPanel {
         id: fxPanel
@@ -44,11 +56,17 @@ Rectangle {
         isBus: root.isBus
         eq: root.eq
         fx: root.fx
+        fxParams: root.fxParams
+        fxCustom: root.fxCustom
+        caps: root.caps
         limiter: root.limiter
         denoiseAvailable: root.denoiseAvailable
         onEqMoved: (band, db) => root.eqMoved(band, db)
         onFxMoved: (e, v) => root.fxMoved(e, v)
+        onFxParamMoved: (e, k, v) => root.fxParamMoved(e, k, v)
+        onFxReset: e => root.fxReset(e)
         onLimiterToggled: on => root.limiterToggled(on)
+        onBusEqMoved: (band, field, value) => root.busEqMoved(band, field, value)
     }
     signal muteToggled(bool on)
     signal soloToggled(bool on)

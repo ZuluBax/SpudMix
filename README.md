@@ -49,8 +49,9 @@ Every target feature and its status: [docs/FEATURE_CHECKLIST.md](docs/FEATURE_CH
 - Devices that are unplugged and plugged back in are reconnected automatically.
 - **Profiles:** your setup is saved automatically, and you can keep named setups (Streaming,
   Gaming...). The engine runs as a background service that restarts itself if it ever crashes.
-- **Effects** per input: noise suppression (RNNoise), noise gate, 3-band EQ, compressor,
-  echo and reverb. Per bus: EQ and a **limiter that is on by default**, so nothing can
+- **Effects** per input: low cut, noise suppression (RNNoise), noise gate, 3-band EQ, compressor,
+  de-esser, echo, reverb and an optional mic limiter, each with a simple knob and "Advanced"
+  settings. Per bus: a 6-band EQ and a **limiter that is on by default**, so nothing can
   get dangerously loud.
 - **Macro buttons** (push-to-talk, mute toggles, volume steps...), **MIDI controllers** with
   "MIDI learn", **global hotkeys** (via your desktop), **VBAN** network audio to and from other

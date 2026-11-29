@@ -135,16 +135,16 @@ void testReverbTail() {
 void testStripFxInactiveIsBypass() {
     StripFx fx;
     CHECK(!fx.active());
-    fx.comp = 5.0F;
+    fx.setKnob(StripEffect::Comp, 5.0F);
     CHECK(fx.active());
-    fx.comp = 0.0F;
+    fx.setKnob(StripEffect::Comp, 0.0F);
     fx.eq.high = -3.0F;
     CHECK(fx.active());
 }
 
 void testStripChainCompressesLoudSignal() {
     StripFx fx;
-    fx.comp = 10.0F;  // threshold -30 dB, 6:1, makeup ~12.5 dB
+    fx.setKnob(StripEffect::Comp, 10.0F);  // threshold -30 dB, 6:1, makeup ~12.5 dB
     auto l = sine(1000, 0.5F, 96000);
     auto r = l;
     fx.process(l.data(), r.data(), 96000, kRate);
@@ -163,6 +163,153 @@ void testDenoiserReportsAvailability() {
     CHECK(p < 1e-6F);
     std::printf("RNNoise denoiser available: %s\n", d.available() ? "yes" : "no");
 }
+
+// Steady-state gain of a stereo processor at one frequency (dB).
+template <typename F>
+float gainAtDb(float freq, F&& process, float amp = 0.25F) {
+    auto l = sine(freq, amp, 96000);
+    auto r = l;
+    process(l.data(), r.data(), 96000);
+    return gainToDb(tailPeak(l, 9600) / amp);
+}
+
+void testLowCut() {
+    const auto lc = [](float freq) {
+        return gainAtDb(freq, [](float* l, float* r, std::uint32_t n) {
+            LowCut f;
+            f.configure(100.0F, kRate);
+            f.process(l, r, n);
+        });
+    };
+    CHECK(lc(30.0F) < -40.0F);             // rumble 1.7 octaves below: 24 dB/octave -> about -42 dB
+    CHECK(std::fabs(lc(100.0F) + 3.0F) < 0.3F);  // Butterworth: exactly -3 dB at the corner
+    CHECK(std::fabs(lc(1000.0F)) < 0.1F);  // voice untouched
+    CHECK(std::fabs(lc(300.0F)) < 0.2F);   // flat pass band, no bump
+}
+
+void testDeEsserLeavesNormalVoiceExactly() {
+    DeEsser d;
+    d.configure(6000.0F, -20.0F, kRate);
+    auto l = sine(500.0F, 0.5F, 48000);  // loud low voice, but no sibilance
+    auto r = l;
+    const auto original = l;
+    d.process(l.data(), r.data(), 48000);
+    float maxDiff = 0;
+    for (std::size_t i = 0; i < l.size(); ++i) maxDiff = std::max(maxDiff, std::fabs(l[i] - original[i]));
+    CHECK(maxDiff == 0.0F);  // below threshold the samples are not touched at all
+}
+
+void testDeEsserCutsSibilanceOnly() {
+    // "Voice" at 500 Hz plus a loud "sss" at 8 kHz.
+    DeEsser d;
+    d.configure(6000.0F, -30.0F, kRate);
+    auto voice = sine(500.0F, 0.3F, 96000);
+    auto ess = sine(8000.0F, 0.3F, 96000);
+    std::vector<float> l(96000), r(96000);
+    for (std::size_t i = 0; i < l.size(); ++i) l[i] = r[i] = voice[i] + ess[i];
+    d.process(l.data(), r.data(), 96000);
+    // Measure each part with a quick single-bin DFT over the last 0.1 s.
+    const auto level = [&](float freq) {
+        double re = 0, im = 0;
+        for (std::size_t i = 86400; i < 96000; ++i) {
+            const double ph = 2.0 * 3.14159265358979 * freq * static_cast<double>(i) / kRate;
+            re += l[i] * std::cos(ph);
+            im += l[i] * std::sin(ph);
+        }
+        return gainToDb(static_cast<float>(2.0 * std::sqrt(re * re + im * im) / 9600.0) / 0.3F);
+    };
+    CHECK(level(8000.0F) < -6.0F);           // sibilance clearly reduced
+    CHECK(std::fabs(level(500.0F)) < 0.5F);  // voice kept
+}
+
+void testStripLimiterNeverExceedsCeiling() {
+    StripFx fx;
+    fx.setKnob(StripEffect::Limiter, 1.0F);
+    fx.setParam(FxParam::LimiterCeiling, -6.0F);
+    fx.setKnob(StripEffect::Reverb, 10.0F);  // reverb before it adds level; limiter is last
+    auto l = sine(200.0F, 1.5F, 48000);
+    auto r = l;
+    fx.process(l.data(), r.data(), 48000, kRate);
+    float peak = 0;
+    for (std::size_t i = 0; i < l.size(); ++i) peak = std::max({peak, std::fabs(l[i]), std::fabs(r[i])});
+    CHECK(peak <= dbToGain(-6.0F) + 1e-6F);
+    CHECK(peak > dbToGain(-6.0F) * 0.95F);
+}
+
+void testAutoAndCustomSettings() {
+    StripFx fx;
+    fx.setKnob(StripEffect::Comp, 10.0F);
+    CHECK(fx.param(FxParam::CompThreshold) == -30.0F && fx.param(FxParam::CompRatio) == 6.0F);
+    CHECK(!fx.custom(StripEffect::Comp));
+    fx.setParam(FxParam::CompRatio, 2.0F);  // advanced change -> custom
+    CHECK(fx.custom(StripEffect::Comp) && fx.param(FxParam::CompRatio) == 2.0F);
+    CHECK(fx.param(FxParam::CompThreshold) == -30.0F);  // the other settings stay as they were
+    fx.setKnob(StripEffect::Comp, 4.0F);    // moving the knob -> back to automatic
+    CHECK(!fx.custom(StripEffect::Comp) && fx.param(FxParam::CompThreshold) == -12.0F);
+    // Delay/reverb: the knob is only the mix, so custom character is kept.
+    fx.setParam(FxParam::DelayTime, 120.0F);
+    fx.setKnob(StripEffect::Delay, 7.0F);
+    CHECK(fx.custom(StripEffect::Delay) && fx.param(FxParam::DelayTime) == 120.0F);
+    fx.clearCustom(StripEffect::Delay);
+    CHECK(!fx.custom(StripEffect::Delay) && fx.param(FxParam::DelayTime) == 300.0F);
+}
+
+void testCustomSettingsChangeTheSound() {
+    // Same knob, custom ratio: the custom 20:1 must squash harder than auto 1.5:1.
+    const auto out = [](bool custom) {
+        StripFx fx;
+        fx.setKnob(StripEffect::Comp, 1.0F);  // auto: -3 dB threshold, 1.5:1
+        if (custom) {
+            fx.setParam(FxParam::CompThreshold, -20.0F);
+            fx.setParam(FxParam::CompRatio, 20.0F);
+            fx.setParam(FxParam::CompMakeup, 0.0F);
+        }
+        auto l = sine(1000.0F, 0.5F, 96000);
+        auto r = l;
+        fx.process(l.data(), r.data(), 96000, kRate);
+        return gainToDb(tailPeak(l, 4800));
+    };
+    CHECK(out(true) < -18.0F);  // -6 dBFS in, 14 dB over at 20:1 -> about -19 dBFS
+    CHECK(out(false) > -6.0F);  // auto knob 1 barely compresses (and adds makeup)
+}
+
+void testLowCutOnStripIsOffByDefault() {
+    StripFx fx;
+    CHECK(!fx.active());
+    fx.setKnob(StripEffect::LowCut, 5.0F);  // 130 Hz
+    CHECK(fx.active() && fx.param(FxParam::LowCutFreq) == 130.0F);
+    auto l = sine(40.0F, 0.25F, 96000);
+    auto r = l;
+    fx.process(l.data(), r.data(), 96000, kRate);
+    CHECK(gainToDb(tailPeak(l, 9600) / 0.25F) < -35.0F);
+}
+
+float busEqGainDb(BusFx& fx, float freq) {
+    return gainAtDb(freq, [&fx](float* l, float* r, std::uint32_t n) { fx.processEq(l, r, n, kRate); });
+}
+
+void testBusSixBandEq() {
+    BusFx fx;
+    CHECK(!fx.eqActive());  // flat by default
+    fx.eq[3].gain = 6.0F;   // band 4: peak at 1.2 kHz
+    CHECK(fx.eqActive());
+    CHECK(std::fabs(busEqGainDb(fx, 1200.0F) - 6.0F) < 0.3F);
+    BusFx fx2;
+    fx2.eq[1].freq = 300.0F;  // band 2 moved to 300 Hz, -9 dB, narrow
+    fx2.eq[1].gain = -9.0F;
+    fx2.eq[1].q = 4.0F;
+    CHECK(std::fabs(busEqGainDb(fx2, 300.0F) + 9.0F) < 0.3F);
+    CHECK(std::fabs(busEqGainDb(fx2, 1000.0F)) < 0.5F);  // narrow: leaves 1 kHz alone
+    BusFx fx3;
+    fx3.eq[5].type = static_cast<int>(EqBandType::HighCut);  // band 6 as a high cut at 8 kHz
+    CHECK(fx3.eqActive());  // cut filters are active even at 0 dB gain
+    CHECK(busEqGainDb(fx3, 16000.0F) < -10.0F);
+    CHECK(std::fabs(busEqGainDb(fx3, 1000.0F)) < 0.1F);
+    BusFx fx4;
+    fx4.eq[0].gain = 6.0F;  // band 1: low shelf at 80 Hz
+    CHECK(std::fabs(busEqGainDb(fx4, 25.0F) - 6.0F) < 0.6F);
+    CHECK(std::fabs(busEqGainDb(fx4, 2000.0F)) < 0.2F);
+}
 }  // namespace
 
 int main() {
@@ -175,6 +322,14 @@ int main() {
     testStripFxInactiveIsBypass();
     testStripChainCompressesLoudSignal();
     testDenoiserReportsAvailability();
+    testLowCut();
+    testDeEsserLeavesNormalVoiceExactly();
+    testDeEsserCutsSibilanceOnly();
+    testStripLimiterNeverExceedsCeiling();
+    testAutoAndCustomSettings();
+    testCustomSettingsChangeTheSound();
+    testLowCutOnStripIsOffByDefault();
+    testBusSixBandEq();
     if (failures == 0) std::puts("All effects tests passed.");
     return failures == 0 ? 0 : 1;
 }

@@ -20,6 +20,7 @@ using spudmix::Channel;
 using spudmix::ChannelKind;
 using spudmix::CommandHandler;
 using spudmix::MixerCore;
+using spudmix::StripEffect;
 
 // Records what the handler asked the routing layer to do.
 struct FakeRouter : spudmix::DeviceRouter {
@@ -173,14 +174,15 @@ void testEffectsSettings() {
     CHECK(r["ok"] == true);
     auto& fx = f.mixer.stripFx(0);
     CHECK(fx.eq.low == 3.0F && fx.eq.mid == 0.0F && fx.eq.high == -6.0F);
-    CHECK(fx.comp == 4.0F && fx.gate == 2.5F && fx.reverb == 10.0F && fx.delay == 0.0F);
+    CHECK(fx.knob(StripEffect::Comp) == 4.0F && fx.knob(StripEffect::Gate) == 2.5F &&
+          fx.knob(StripEffect::Reverb) == 10.0F && fx.knob(StripEffect::Delay) == 0.0F);
     const json st = f.send(R"({"cmd":"get_state"})")["state"];
     CHECK(st["strips"][0]["eq"]["high"] == -6.0);
     CHECK(st["strips"][0]["fx"]["comp"] == 4.0);
     CHECK(st["capabilities"]["denoise"].is_boolean());
 
     CHECK(f.send(R"({"cmd":"set_bus","bus":"A1","eq":{"mid":-3},"limiter":false})")["ok"] == true);
-    CHECK(f.mixer.busFx(0).eq.mid == -3.0F);
+    CHECK(f.mixer.busFx(0).eq[3].gain == -3.0F);  // old "mid" name -> band 4
     CHECK(!f.mixer.busFx(0).limiter.load());
     CHECK(f.send(R"({"cmd":"get_state"})")["state"]["buses"][0]["limiter"] == false);
 
@@ -194,7 +196,81 @@ void testEffectsSettings() {
     CHECK(f.send(R"({"cmd":"set_strip","strip":"H1","mute":true,"fx":{"gate":99}})")["ok"] == false);
     CHECK(!f.mixer.stripMuted(0));
     CHECK(f.send(R"({"cmd":"set_bus","bus":"A1","limiter":"yes"})")["ok"] == false);
-    CHECK(fx.comp == 4.0F && fx.eq.low == 3.0F);  // unchanged by the rejected requests
+    CHECK(fx.knob(StripEffect::Comp) == 4.0F && fx.eq.low == 3.0F);  // unchanged by the rejected requests
+}
+
+void testNewFiltersAndAdvancedSettings() {
+    Fixture f;
+    // New knobs and the strip limiter.
+    CHECK(f.send(R"({"cmd":"set_strip","strip":"H1","fx":{"lowcut":5,"deess":3},"limiter":true})")["ok"] == true);
+    auto& fx = f.mixer.stripFx(0);
+    CHECK(fx.knob(StripEffect::LowCut) == 5.0F && fx.knob(StripEffect::DeEss) == 3.0F);
+    CHECK(fx.knob(StripEffect::Limiter) == 1.0F);
+    json st = f.send(R"({"cmd":"get_state"})")["state"];
+    CHECK(st["strips"][0]["limiter"] == true && st["strips"][1]["limiter"] == false);
+    CHECK(st["strips"][0]["fx"]["lowcut"] == 5.0 && !st["strips"][0]["fx"].contains("limiter"));
+    CHECK(st["strips"][0]["fx_params"]["lowcut"]["freq"] == 130.0);  // auto from the knob
+    CHECK(st["strips"][0]["fx_custom"].empty());
+    CHECK(st["capabilities"]["fx_params"]["comp"]["ratio"]["max"] == 20.0);
+    CHECK(st["capabilities"]["eq_types"].size() == 5);
+
+    // Advanced settings make an effect custom, and only change what was given.
+    CHECK(f.send(R"({"cmd":"set_strip","strip":"H1","fx_adv":{"comp":{"ratio":8,"attack":0.5}}})")["ok"] == true);
+    st = f.send(R"({"cmd":"get_state"})")["state"];
+    CHECK(st["strips"][0]["fx_custom"] == json::array({"comp"}));
+    CHECK(st["strips"][0]["fx_params"]["comp"]["ratio"] == 8.0 && st["strips"][0]["fx_params"]["comp"]["attack"] == 0.5);
+    CHECK(st["strips"][0]["fx_params"]["comp"]["release"] == 120.0);
+    // null = back to automatic.
+    CHECK(f.send(R"({"cmd":"set_strip","strip":"H1","fx_adv":{"comp":null}})")["ok"] == true);
+    CHECK(!fx.custom(StripEffect::Comp) && fx.param(spudmix::FxParam::CompRatio) == 1.5F);  // knob off: shows knob-1 settings
+    // Knobs + advanced in one request (as profiles do): advanced wins.
+    CHECK(f.send(R"({"cmd":"set_strip","strip":"H1","fx":{"gate":4},"fx_adv":{"gate":{"threshold":-50}}})")["ok"] == true);
+    CHECK(fx.custom(StripEffect::Gate) && fx.param(spudmix::FxParam::GateThreshold) == -50.0F);
+
+    // Validation, nothing applied on any error.
+    const char* bad[] = {
+        R"({"cmd":"set_strip","strip":"H1","fx_adv":{"comp":{"ratio":30}}})",
+        R"({"cmd":"set_strip","strip":"H1","fx_adv":{"comp":{"wobble":1}}})",
+        R"({"cmd":"set_strip","strip":"H1","fx_adv":{"flanger":{"x":1}}})",
+        R"({"cmd":"set_strip","strip":"H1","fx_adv":{"denoise":{"x":1}}})",
+        R"({"cmd":"set_strip","strip":"H1","fx_adv":{"comp":{}}})",
+        R"({"cmd":"set_strip","strip":"H1","fx_adv":{"comp":"loud"}})",
+        R"({"cmd":"set_strip","strip":"H1","fx_adv":[1]})",
+        R"({"cmd":"set_strip","strip":"H1","fx":{"limiter":1}})",
+        R"({"cmd":"set_strip","strip":"H1","limiter":1})",
+        R"({"cmd":"set_strip","strip":"H1","mute":true,"fx_adv":{"lowcut":{"freq":5}}})",
+        R"({"cmd":"set_strip","strip":"H1","fx_adv":{"limiter":{"ceiling":0.5}}})",
+    };
+    for (const char* b : bad) CHECK(f.send(b)["ok"] == false);
+    CHECK(!f.mixer.stripMuted(0) && fx.param(spudmix::FxParam::LowCutFreq) == 130.0F);
+}
+
+void testBusSixBandEqProtocol() {
+    Fixture f;
+    CHECK(f.send(R"({"cmd":"set_bus","bus":"A1","eq":{"2":{"gain":4,"freq":250,"q":2},"6":{"type":"high_cut"}}})")["ok"] == true);
+    const auto& eq = f.mixer.busFx(0).eq;
+    CHECK(eq[1].gain == 4.0F && eq[1].freq == 250.0F && eq[1].q == 2.0F);
+    CHECK(eq[5].type == static_cast<int>(spudmix::EqBandType::HighCut));
+    const json st = f.send(R"({"cmd":"get_state"})")["state"];
+    CHECK(st["buses"][0]["eq"]["2"]["gain"] == 4.0 && st["buses"][0]["eq"]["6"]["type"] == "high_cut");
+    CHECK(st["buses"][0]["eq"]["1"]["type"] == "low_shelf" && st["buses"][0]["eq"]["1"]["freq"] == 80.0);
+    CHECK(st["buses"][1]["eq"]["4"]["gain"] == 0.0);
+    // Old 3-band names still work.
+    CHECK(f.send(R"({"cmd":"set_bus","bus":"A1","eq":{"low":2,"high":-3}})")["ok"] == true);
+    CHECK(eq[0].gain == 2.0F && eq[5].gain == -3.0F);
+    const char* bad[] = {
+        R"({"cmd":"set_bus","bus":"A1","eq":{"7":{"gain":1}}})",
+        R"({"cmd":"set_bus","bus":"A1","eq":{"0":{"gain":1}}})",
+        R"({"cmd":"set_bus","bus":"A1","eq":{"1":{"gain":13}}})",
+        R"({"cmd":"set_bus","bus":"A1","eq":{"1":{"freq":10}}})",
+        R"({"cmd":"set_bus","bus":"A1","eq":{"1":{"q":0.1}}})",
+        R"({"cmd":"set_bus","bus":"A1","eq":{"1":{"type":"notch"}}})",
+        R"({"cmd":"set_bus","bus":"A1","eq":{"1":{"slope":1}}})",
+        R"({"cmd":"set_bus","bus":"A1","eq":{"1":3}})",
+        R"({"cmd":"set_bus","bus":"A1","gain_db":-5,"eq":{"3":{"gain":"x"}}})",
+    };
+    for (const char* b : bad) CHECK(f.send(b)["ok"] == false);
+    CHECK(eq[2].gain == 0.0F && std::fabs(f.mixer.busGainDb(0)) < 0.05F);  // nothing half-applied
 }
 
 void testSubscribe() {
@@ -228,6 +304,8 @@ int main() {
     testSetStripAppliesEverything();
     testSetBus();
     testRejectsBadInputWithoutPartialChanges();
+    testNewFiltersAndAdvancedSettings();
+    testBusSixBandEqProtocol();
     testSubscribe();
     testMetersInDb();
     testStateShowsKindAndDevice();

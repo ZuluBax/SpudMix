@@ -14,6 +14,22 @@ QtObject {
     property var inputDevices: [{ name: "mic", description: "Test mic" }]
     property var outputDevices: [{ name: "spk", description: "Test speakers" }]
     property bool denoiseAvailable: false
+    // Same shape as the real engine's capabilities (a subset of settings).
+    property var capabilities: ({
+        denoise: false,
+        fx_params: {
+            lowcut: { freq: { label: "Cut below", unit: "Hz", min: 20, max: 400 } },
+            gate: { threshold: { label: "Opens above", unit: "dB", min: -90, max: 0 } },
+            comp: { ratio: { label: "Ratio", unit: ":1", min: 1, max: 20, order: 4 },
+                    threshold: { label: "Threshold", unit: "dB", min: -60, max: 0, order: 3 } },
+            deess: { freq: { label: "Above", unit: "Hz", min: 2000, max: 12000 } },
+            delay: { time: { label: "Echo time", unit: "ms", min: 20, max: 500 } },
+            reverb: { size: { label: "Room size", unit: "%", min: 0, max: 100 } },
+            limiter: { ceiling: { label: "Ceiling", unit: "dB", min: -20, max: 0 } }
+        },
+        eq_types: ["peak", "low_shelf", "high_shelf", "low_cut", "high_cut"],
+        eq_freq: [20, 20000], eq_q: [0.3, 10], eq_gain: [-12, 12]
+    })
     property var macros: []
     property var vban: ({})
     property var remote: ({})
@@ -27,14 +43,26 @@ QtObject {
     function reset() {
         const strip = n => ({ name: n, kind: n[0] === "H" ? "hardware" : "virtual", device: "", gain_db: 0,
                               mute: false, solo: false, routes: { A1: false, B1: true },
-                              eq: { low: 0, mid: 0, high: 0 }, fx: {} })
+                              eq: { low: 0, mid: 0, high: 0 },
+                              fx: { lowcut: 0, denoise: 0, gate: 0, comp: 0, deess: 0, delay: 0, reverb: 0 },
+                              fx_params: autoParams(), fx_custom: [], limiter: false })
         strips = ["H1", "H2", "V1"].map(strip)
+        const bands = () => ({ "1": { type: "low_shelf", freq: 80, gain: 0, q: 0.71 },
+                               "2": { type: "peak", freq: 200, gain: 0, q: 1 },
+                               "3": { type: "peak", freq: 500, gain: 0, q: 1 },
+                               "4": { type: "peak", freq: 1200, gain: 0, q: 1 },
+                               "5": { type: "peak", freq: 3000, gain: 0, q: 1 },
+                               "6": { type: "high_shelf", freq: 8000, gain: 0, q: 0.71 } })
         buses = ["A1", "B1"].map(n => ({ name: n, kind: n[0] === "A" ? "hardware" : "virtual", device: "",
-                                         gain_db: 0, mute: false, eq: { low: 0, mid: 0, high: 0 }, limiter: true }))
+                                         gain_db: 0, mute: false, eq: bands(), limiter: true }))
         macros = [{ id: "m1", label: "Talk", mode: "push", active: false }]
         log = []
     }
     function copy(x) { return JSON.parse(JSON.stringify(x)) }
+    function autoParams() {
+        return { lowcut: { freq: 50 }, gate: { threshold: -75 }, comp: { threshold: -3, ratio: 1.5 },
+                 deess: { freq: 6000 }, delay: { time: 300 }, reverb: { size: 75 }, limiter: { ceiling: -1 } }
+    }
     function editStrip(i, f) { const s = copy(strips); f(s[i]); strips = s }
     function editBus(i, f) { const b = copy(buses); f(b[i]); buses = b }
 
@@ -47,7 +75,30 @@ QtObject {
     function setStripDevice(i, d) { editStrip(i, s => s.device = d) }
     function setBusDevice(i, d) { editBus(i, b => b.device = d) }
     function setStripEq(i, band, db) { editStrip(i, s => s.eq[band] = db) }
-    function setStripFx(i, e, v) { editStrip(i, s => s.fx[e] = v) }
+    function setStripFx(i, e, v) {
+        log.push("fx " + e + " " + v)
+        editStrip(i, s => {
+            s.fx[e] = v
+            // Like the engine: moving a knob-mapped effect's knob returns it to automatic.
+            if (["lowcut", "gate", "comp", "deess"].indexOf(e) >= 0) {
+                s.fx_custom = s.fx_custom.filter(x => x !== e)
+                s.fx_params[e] = autoParams()[e]
+            }
+        })
+    }
+    function setStripLimiter(i, on) { log.push("limiter " + on); editStrip(i, s => s.limiter = on) }
+    function setStripFxParam(i, e, k, v) {
+        log.push("adv " + e + "." + k + " " + v)
+        editStrip(i, s => { s.fx_params[e][k] = v; if (s.fx_custom.indexOf(e) < 0) s.fx_custom.push(e) })
+    }
+    function resetStripFx(i, e) {
+        log.push("auto " + e)
+        editStrip(i, s => { s.fx_custom = s.fx_custom.filter(x => x !== e); s.fx_params[e] = autoParams()[e] })
+    }
+    function setBusEqBand(i, band, field, value) {
+        log.push("band " + band + " " + field + " " + value)
+        editBus(i, b => b.eq[String(band)][field] = value)
+    }
     function setBusEq(i, band, db) { editBus(i, b => b.eq[band] = db) }
     function setBusLimiter(i, on) { editBus(i, b => b.limiter = on) }
     function refreshSettings() {}

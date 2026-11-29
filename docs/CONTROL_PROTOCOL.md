@@ -16,8 +16,9 @@ the same commands.
 |---------|--------|
 | `{"cmd":"get_state"}` | Reply: `{"ok":true,"state":{...}}` |
 | `{"cmd":"set_strip","strip":"V1","gain_db":-6,"mute":false,"solo":true,"routes":{"A1":true,"B1":false}}` | Any subset of fields. `strip` is a name or a 0-based index |
-| `{"cmd":"set_strip","strip":"H1","eq":{"low":3,"mid":0,"high":-2},"fx":{"denoise":5,"gate":3,"comp":4,"delay":0,"reverb":2}}` | Effects. EQ bands are -12 to +12 dB; effects are 0 (off) to 10 |
-| `{"cmd":"set_bus","bus":"A1","gain_db":0,"mute":true,"eq":{"mid":-3},"limiter":true}` | Any subset of fields |
+| `{"cmd":"set_strip","strip":"H1","eq":{"low":3,"mid":0,"high":-2},"fx":{"lowcut":4,"denoise":5,"gate":3,"comp":4,"deess":3,"delay":0,"reverb":2},"limiter":true}` | Effects. EQ bands are -12 to +12 dB; effect knobs are 0 (off) to 10; `limiter` is the mic limiter (off by default) |
+| `{"cmd":"set_strip","strip":"H1","fx_adv":{"comp":{"threshold":-20,"ratio":4},"gate":null}}` | Advanced settings (0.7). Changing one makes that effect custom; `null` = back to automatic. Limits are in `state.capabilities.fx_params` |
+| `{"cmd":"set_bus","bus":"A1","gain_db":0,"mute":true,"eq":{"4":{"gain":-3,"freq":1000,"q":1.4,"type":"peak"}},"limiter":true}` | Any subset of fields. Bus EQ has 6 bands, `"1"`–`"6"` |
 | `{"cmd":"subscribe","meters":true}` | Start (or `false` to stop) receiving meter events |
 | `{"cmd":"list_devices"}` | Reply: `{"ok":true,"devices":{"inputs":[{"name","description"}],"outputs":[...]}}` |
 | `{"cmd":"set_device","strip":"H1","device":"alsa_input..."}` | Connect a hardware strip to an input device (`""` = none) |
@@ -26,6 +27,27 @@ the same commands.
 - `gain_db` must be a number from **-60 to +12**. Booleans must be real `true`/`false`.
 - **All fields are checked before anything is applied.** One bad field means nothing changes.
 - `fx.denoise` is refused when `state.capabilities.denoise` is false (RNNoise not installed).
+- **Strip effects (0.7).** In `state`, each strip has `fx` (knobs), `limiter`, `fx_params` (the
+  settings in use, e.g. `fx_params.comp.ratio`) and `fx_custom` (effects with custom settings).
+  Advanced settings and their ranges:
+
+  | Effect | Settings |
+  |--------|----------|
+  | `lowcut` | `freq` 20–400 Hz |
+  | `gate` | `threshold` -90–0 dB, `release` 10–1000 ms |
+  | `comp` | `threshold` -60–0 dB, `ratio` 1–20, `attack` 0.1–200 ms, `release` 10–2000 ms, `makeup` 0–24 dB |
+  | `deess` | `freq` 2000–12000 Hz, `threshold` -60–0 dB |
+  | `delay` | `time` 20–500 ms, `feedback` 0–90 % |
+  | `reverb` | `size` 0–100 %, `damping` 0–100 % |
+  | `limiter` | `ceiling` -20–0 dB |
+
+  Moving the knob of `lowcut`, `gate`, `comp` or `deess` returns it to automatic. For `delay` and
+  `reverb` the knob is only the mix level, so their custom settings stay. A request may set
+  knobs and `fx_adv` together; knobs are applied first.
+- **Bus EQ (0.7).** Each band: `type` (`peak`, `low_shelf`, `high_shelf`, `low_cut`, `high_cut`),
+  `freq` 20–20000 Hz, `gain` -12–12 dB, `q` 0.3–10. Defaults: 80 Hz low shelf, 200, 500, 1200 and
+  3000 Hz bells, 8 kHz high shelf, all at 0 dB. The old names still work: `low` = band 1 gain,
+  `mid` = band 4, `high` = band 6.
 - `set_device` only works on hardware channels (H1–H5, A1–A5). The device must exist and be
   the right kind (input or output). SpudMix's own devices (`spudmix_*`) are refused,
   because routing SpudMix into itself would create a feedback loop.
@@ -53,6 +75,11 @@ VBAN config: `{"port":6980,"outputs":[{"bus":"B1","host":"192.0.2.10","port":698
 `Strip[0].Gain = -6; Strip[H1].Mute = toggle; Strip[V1].B1 = 1; Bus[A1].Gain += 3; Strip[H1].EQ.Low = 4;
 Strip[H1].Comp = 5; Bus[B1].Limiter = 0`. Use `;` or new lines between statements, and indexes from 0 or names.
 `@midi` (MIDI mappings only) is the control's position scaled to the property's range.
+
+Properties: strips have `Gain`, `Mute`, `Solo`, `A1`…`B3`, `EQ.Low/Mid/High`, the knobs `LowCut`,
+`Denoise`, `Gate`, `Comp`, `DeEss`, `Delay`, `Reverb` (0–10) and `Limiter` (on/off). Buses have
+`Gain`, `Mute`, `Limiter` and `EQ.1`…`EQ.6` (band gain; `EQ.Low/Mid/High` still mean bands 1/4/6).
+Advanced settings are not scriptable yet; use `fx_adv` on the socket.
 
 ### Remote API (TCP)
 

@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.7.0 (2026-11-29): more filters
+- **Mic (input strips):** new **Low cut** (24 dB/octave high-pass for rumble and hum),
+  **De-esser** (dynamic treble cut that only acts on "sss" sounds) and an optional **mic limiter**
+  (off by default, last in the chain). New chain order: low cut, denoise, gate, EQ, compressor,
+  de-esser, delay, reverb, limiter.
+- **Advanced settings** for every strip effect (threshold, ratio, attack, release, makeup,
+  frequencies, echo time, room size, limiter ceiling). Changing one makes the effect "custom";
+  "Auto" (or moving the knob of low cut / gate / comp / de-esser) returns to the knob's settings.
+- **Output buses:** 6-band EQ (type, frequency, gain and width per band), replacing the 3-band EQ.
+  Old `low`/`mid`/`high` settings, profiles and scripts still work (bands 1, 4 and 6).
+- Protocol: `fx.lowcut`, `fx.deess`, strip `limiter`, `fx_adv`, `fx_params`, `fx_custom`,
+  bus `eq` bands `"1"`–`"6"`, and effect limits in `state.capabilities`.
+- Scripts: `Strip[H1].LowCut`, `.DeEss`, `.Limiter`, `Bus[A1].EQ.1` … `EQ.6`.
+- CPU with every filter on, on all 8 inputs and 8 buses: 4.3 % of one core (denoise not included).
+
 ## 0.6.1 (2026-11-29): first hands-on fixes
 - **Fixed: faders would not slide.** Every engine reply rebuilt all the strips, destroying the
   fader you were dragging. The FX panel also closed itself after each change, and a held "push"

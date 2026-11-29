@@ -29,7 +29,7 @@ inline float timeCoef(float ms, float sampleRate) {
 // Biquad filter (RBJ "Audio EQ Cookbook" formulas), transposed direct form II.
 class Biquad {
 public:
-    enum class Type { LowShelf, Peaking, HighShelf };
+    enum class Type { LowShelf, Peaking, HighShelf, HighPass, LowPass };
 
     void design(Type type, float freq, float gainDb, float q, float sampleRate) {
         const float a = std::pow(10.0F, gainDb / 40.0F);
@@ -57,6 +57,14 @@ public:
                 a1 = 2 * ((a - 1) - (a + 1) * cw);     a2 = (a + 1) - (a - 1) * cw - k;
                 break;
             }
+            case Type::HighPass:  // gainDb ignored
+                b0 = (1 + cw) / 2; b1 = -(1 + cw); b2 = (1 + cw) / 2;
+                a0 = 1 + alpha;    a1 = -2 * cw;   a2 = 1 - alpha;
+                break;
+            case Type::LowPass:   // gainDb ignored
+                b0 = (1 - cw) / 2; b1 = 1 - cw;    b2 = (1 - cw) / 2;
+                a0 = 1 + alpha;    a1 = -2 * cw;   a2 = 1 - alpha;
+                break;
         }
         b0_ = b0 / a0; b1_ = b1 / a0; b2_ = b2 / a0; a1_ = a1 / a0; a2_ = a2 / a0;
     }
@@ -76,15 +84,96 @@ private:
 };
 
 // ---------------------------------------------------------------------------
+// Low cut (high-pass), 24 dB/octave: two cascaded biquads with the Q values of
+// a 4th-order Butterworth, so the pass band stays flat (no bump at the corner).
+// Removes rumble, desk bumps and hum below the corner frequency.
+class LowCut {
+public:
+    void configure(float freq, float sampleRate) {
+        for (auto& ch : stages_) {
+            ch[0].design(Biquad::Type::HighPass, freq, 0.0F, 0.5411961F, sampleRate);
+            ch[1].design(Biquad::Type::HighPass, freq, 0.0F, 1.3065630F, sampleRate);
+        }
+    }
+    void process(float* l, float* r, std::uint32_t n) {
+        for (std::uint32_t i = 0; i < n; ++i) {
+            l[i] = stages_[0][1].tick(stages_[0][0].tick(l[i]));
+            r[i] = stages_[1][1].tick(stages_[1][0].tick(r[i]));
+        }
+    }
+    void reset() { for (auto& ch : stages_) for (auto& f : ch) f.reset(); }
+
+private:
+    std::array<std::array<Biquad, 2>, 2> stages_{};
+};
+
+// ---------------------------------------------------------------------------
+// De-esser (dynamic treble cut). A high-pass copy of the signal is only used
+// to DETECT sibilance ("sss", "sh"). While it is louder than the threshold, a
+// high-shelf filter turns the treble down; otherwise the shelf sits at 0 dB,
+// which passes the signal through exactly. (Subtracting a filtered copy does
+// not work: the filter's phase shift lets most of the "sss" through.)
+class DeEsser {
+public:
+    static constexpr float kRatio = 4.0F;
+    static constexpr float kMaxReductionDb = 18.0F;
+    static constexpr std::uint32_t kUpdateEvery = 16;  // samples between shelf updates
+
+    void configure(float freq, float thresholdDb, float sampleRate) {
+        for (auto& f : detect_) f.design(Biquad::Type::HighPass, freq, 0.0F, 0.7071068F, sampleRate);
+        freq_ = freq;
+        rate_ = sampleRate;
+        thresholdDb_ = thresholdDb;
+        attack_ = timeCoef(1.0F, sampleRate);
+        release_ = timeCoef(60.0F, sampleRate);
+        designShelf(appliedCut_);
+    }
+    void process(float* l, float* r, std::uint32_t n) {
+        for (std::uint32_t i = 0; i < n; ++i) {
+            const float level = std::max(std::fabs(detect_[0].tick(l[i])), std::fabs(detect_[1].tick(r[i])));
+            const float c = level > env_ ? attack_ : release_;
+            env_ = c * env_ + (1.0F - c) * level;
+            if (++sinceUpdate_ >= kUpdateEvery) {
+                sinceUpdate_ = 0;
+                const float over = gainToDb(env_) - thresholdDb_;
+                const float cut = over > 0.0F ? std::min(over * (1.0F - 1.0F / kRatio), kMaxReductionDb) : 0.0F;
+                if (std::fabs(cut - appliedCut_) > 0.05F || (cut == 0.0F && appliedCut_ != 0.0F)) designShelf(cut);
+            }
+            l[i] = shelf_[0].tick(l[i]);
+            r[i] = shelf_[1].tick(r[i]);
+        }
+    }
+    [[nodiscard]] float reductionDb() const { return appliedCut_; }
+    void reset() {
+        env_ = 0.0F;
+        sinceUpdate_ = 0;
+        for (auto& f : detect_) f.reset();
+        for (auto& f : shelf_) f.reset();
+        designShelf(0.0F);
+    }
+
+private:
+    void designShelf(float cutDb) {
+        appliedCut_ = cutDb;
+        // Shelf corner a little below the detector, so the whole "sss" band is covered.
+        for (auto& f : shelf_) f.design(Biquad::Type::HighShelf, freq_ * 0.8F, -cutDb, 0.7071068F, rate_);
+    }
+    std::array<Biquad, 2> detect_{}, shelf_{};
+    float freq_ = 6000.0F, rate_ = 48000.0F, thresholdDb_ = 0.0F, attack_ = 0.0F, release_ = 0.0F;
+    float env_ = 0.0F, appliedCut_ = 0.0F;
+    std::uint32_t sinceUpdate_ = 0;
+};
+
+// ---------------------------------------------------------------------------
 // Stereo-linked noise gate: closes (silences) when the level stays below the
 // threshold for longer than the hold time.
 class Gate {
 public:
-    void configure(float thresholdDb, float sampleRate) {
+    void configure(float thresholdDb, float sampleRate, float releaseMs = 100.0F) {
         open_ = dbToGain(thresholdDb);
         holdSamples_ = static_cast<std::uint32_t>(0.05F * sampleRate);  // 50 ms hold
         attack_ = timeCoef(1.0F, sampleRate);
-        release_ = timeCoef(100.0F, sampleRate);
+        release_ = timeCoef(releaseMs, sampleRate);
     }
     void process(float* l, float* r, std::uint32_t n) {
         for (std::uint32_t i = 0; i < n; ++i) {
@@ -145,6 +234,7 @@ public:
         ceiling_ = dbToGain(ceilingDb);
         release_ = timeCoef(80.0F, sampleRate);
     }
+    void reset() { gain_ = 1.0F; }
     void process(float* l, float* r, std::uint32_t n) {
         for (std::uint32_t i = 0; i < n; ++i) {
             const float level = std::max(std::fabs(l[i]), std::fabs(r[i]));

@@ -54,7 +54,7 @@ void configure(Rig& r) {
 
 bool matchesConfigured(Rig& r) {
     return std::fabs(r.mixer.stripGainDb(0) + 7.5F) < 0.05F && r.mixer.stripMuted(0) && r.mixer.route(0, 0) &&
-           r.mixer.stripFx(0).eq.low == 3.0F && r.mixer.stripFx(0).comp == 4.0F &&
+           r.mixer.stripFx(0).eq.low == 3.0F && r.mixer.stripFx(0).knob(StripEffect::Comp) == 4.0F &&
            std::fabs(r.mixer.busGainDb(0) - 2.0F) < 0.05F && !r.mixer.busFx(0).limiter.load() &&
            r.handler.state()["strips"][0]["device"] == "mic" && r.handler.state()["buses"][0]["device"] == "spk";
 }
@@ -99,12 +99,43 @@ void testBadProfileContentIsSafe() {
     CHECK(std::fabs(r.mixer.stripGainDb(0)) < 0.05F);  // invalid gain was not applied
     CHECK(!r.profiles.apply(json("not an object")).empty());
 }
+void testAdvancedSettingsInProfiles() {
+    Rig r(tempDir());
+    r.send({{"cmd", "set_strip"}, {"strip", "H1"}, {"fx", {{"comp", 5}, {"lowcut", 3}}}, {"limiter", true},
+            {"fx_adv", {{"comp", {{"ratio", 9}}}, {"limiter", {{"ceiling", -6}}}}}});
+    r.send({{"cmd", "set_bus"}, {"bus", "A1"}, {"eq", {{"3", {{"gain", 5}, {"freq", 700}, {"type", "peak"}}}}}});
+    CHECK(r.send({{"cmd", "save_profile"}, {"name", "adv"}})["ok"] == true);
+    // Change everything, including making another effect custom.
+    r.send({{"cmd", "set_strip"}, {"strip", "H1"}, {"fx", {{"comp", 1}}}, {"limiter", false},
+            {"fx_adv", {{"gate", {{"threshold", -20}}}, {"limiter", nullptr}}}});
+    r.send({{"cmd", "set_bus"}, {"bus", "A1"}, {"eq", {{"3", {{"gain", 0}, {"freq", 500}}}}}});
+    CHECK(r.send({{"cmd", "load_profile"}, {"name", "adv"}})["ok"] == true);
+    const auto& fx = r.mixer.stripFx(0);
+    CHECK(fx.knob(StripEffect::Comp) == 5.0F && fx.knob(StripEffect::LowCut) == 3.0F && fx.knob(StripEffect::Limiter) == 1.0F);
+    CHECK(fx.custom(StripEffect::Comp) && fx.param(FxParam::CompRatio) == 9.0F);
+    CHECK(fx.custom(StripEffect::Limiter) && fx.param(FxParam::LimiterCeiling) == -6.0F);
+    CHECK(!fx.custom(StripEffect::Gate));  // was not custom in the profile -> back to automatic
+    CHECK(r.mixer.busFx(0).eq[2].gain == 5.0F && r.mixer.busFx(0).eq[2].freq == 700.0F);
+}
+
+void testOldProfileFormatStillLoads() {
+    Rig r(tempDir());
+    // A 0.6 profile: 3-band bus EQ, no fx_adv, no strip limiter.
+    const auto problems = r.profiles.apply(json{
+        {"strips", {{{"name", "H1"}, {"fx", {{"comp", 4}, {"gate", 0}, {"delay", 0}, {"reverb", 0}, {"denoise", 0}}}}}},
+        {"buses", {{{"name", "A1"}, {"eq", {{"low", 3}, {"mid", -2}, {"high", 1}}}, {"limiter", true}}}}});
+    CHECK(problems.empty());
+    CHECK(r.mixer.stripFx(0).knob(StripEffect::Comp) == 4.0F);
+    CHECK(r.mixer.busFx(0).eq[0].gain == 3.0F && r.mixer.busFx(0).eq[3].gain == -2.0F && r.mixer.busFx(0).eq[5].gain == 1.0F);
+}
 }  // namespace
 
 int main() {
     testSessionSurvivesRestart();
     testNamedProfiles();
     testBadProfileContentIsSafe();
+    testAdvancedSettingsInProfiles();
+    testOldProfileFormatStillLoads();
     if (failures == 0) std::puts("All profile tests passed.");
     return failures == 0 ? 0 : 1;
 }

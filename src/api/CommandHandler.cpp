@@ -31,7 +31,10 @@ float requireRange(const json& value, const std::string& key, float lo, float hi
     return static_cast<float>(v);
 }
 
-// {"low":dB,"mid":dB,"high":dB}, any subset. Returns (field index, value) pairs.
+// Two decimals in replies, so 0.3 is not sent as 0.30000001192092896.
+double round2(float v) { return std::round(static_cast<double>(v) * 100.0) / 100.0; }
+
+// Strip EQ: {"low":dB,"mid":dB,"high":dB}, any subset. Returns (field index, value) pairs.
 std::vector<std::pair<int, float>> parseEq(const json& eq) {
     if (!eq.is_object()) throw std::invalid_argument("eq must be an object like {\"low\": 3}");
     std::vector<std::pair<int, float>> out;
@@ -51,16 +54,105 @@ json eqJson(const EqSettings& eq) {
     return {{"low", eq.low.load()}, {"mid", eq.mid.load()}, {"high", eq.high.load()}};
 }
 
-constexpr std::array<const char*, 5> kFxNames{"denoise", "gate", "comp", "delay", "reverb"};
+// Bus 6-band EQ: {"1": {"type":"peak","freq":200,"gain":3,"q":1}, ...}, any subset of
+// bands and fields. The old 3-band names still work: low -> band 1, mid -> 4, high -> 6.
+struct BandChange {
+    std::size_t band;
+    std::optional<EqBandType> type;
+    std::optional<float> freq, gain, q;
+};
 
-std::atomic<float>& fxField(StripFx& fx, std::size_t idx) {
-    switch (idx) {
-        case 0: return fx.denoise;
-        case 1: return fx.gate;
-        case 2: return fx.comp;
-        case 3: return fx.delay;
-        default: return fx.reverb;
+std::vector<BandChange> parseBusEq(const json& eq) {
+    if (!eq.is_object()) throw std::invalid_argument("eq must be an object like {\"1\": {\"gain\": 3}}");
+    std::vector<BandChange> out;
+    for (const auto& [key, value] : eq.items()) {
+        if (key == "low" || key == "mid" || key == "high") {
+            const std::size_t band = key == "low" ? 0 : key == "mid" ? 3 : 5;
+            out.push_back({band, std::nullopt, std::nullopt, requireRange(value, "eq." + key, kEqMinDb, kEqMaxDb),
+                           std::nullopt});
+            continue;
+        }
+        if (key.size() != 1 || key[0] < '1' || key[0] > '6') {
+            throw std::invalid_argument("eq bands are \"1\" to \"6\"");
+        }
+        if (!value.is_object()) throw std::invalid_argument("eq." + key + " must be an object like {\"gain\": 3}");
+        BandChange c{static_cast<std::size_t>(key[0] - '1'), {}, {}, {}, {}};
+        for (const auto& [field, v] : value.items()) {
+            const std::string name = "eq." + key + "." + field;
+            if (field == "type") {
+                if (!v.is_string() || !eqBandTypeByName(v.get<std::string>())) {
+                    throw std::invalid_argument(name + " must be peak, low_shelf, high_shelf, low_cut or high_cut");
+                }
+                c.type = eqBandTypeByName(v.get<std::string>());
+            } else if (field == "freq") {
+                c.freq = requireRange(v, name, kEqMinHz, kEqMaxHz);
+            } else if (field == "gain") {
+                c.gain = requireRange(v, name, kEqMinDb, kEqMaxDb);
+            } else if (field == "q") {
+                c.q = requireRange(v, name, kEqMinQ, kEqMaxQ);
+            } else {
+                throw std::invalid_argument("unknown setting \"" + name + "\" (type, freq, gain, q)");
+            }
+        }
+        out.push_back(c);
     }
+    return out;
+}
+
+void applyBusEq(BusFx& fx, const std::vector<BandChange>& changes) {
+    for (const BandChange& c : changes) {
+        EqBand& band = fx.eq[c.band];
+        if (c.type) band.type.store(static_cast<int>(*c.type));
+        if (c.freq) band.freq.store(*c.freq);
+        if (c.gain) band.gain.store(*c.gain);
+        if (c.q) band.q.store(*c.q);
+    }
+}
+
+json busEqJson(const BusFx& fx) {
+    json out = json::object();
+    for (std::size_t b = 0; b < kBusEqBands; ++b) {
+        const EqBand& band = fx.eq[b];
+        out[std::to_string(b + 1)] = {{"type", kEqBandTypeNames[static_cast<std::size_t>(band.type.load())]},
+                                      {"freq", round2(band.freq.load())},
+                                      {"gain", round2(band.gain.load())},
+                                      {"q", round2(band.q.load())}};
+    }
+    return out;
+}
+
+// Knob effects in the "fx" object (the limiter is a separate on/off field).
+bool isKnobEffect(StripEffect e) { return e != StripEffect::Limiter; }
+
+// Advanced settings: {"comp": {"threshold": -20}, "gate": null}. null = back to automatic.
+struct AdvChange {
+    StripEffect effect;
+    bool clear = false;
+    std::vector<std::pair<FxParam, float>> params;
+};
+
+std::vector<AdvChange> parseFxAdv(const json& adv) {
+    if (!adv.is_object()) throw std::invalid_argument("fx_adv must be an object like {\"comp\": {\"ratio\": 4}}");
+    std::vector<AdvChange> out;
+    for (const auto& [name, value] : adv.items()) {
+        const auto effect = stripEffectByName(name);
+        if (!effect) throw std::invalid_argument("unknown effect \"" + name + "\"");
+        if (*effect == StripEffect::Denoise) throw std::invalid_argument("denoise has no advanced settings");
+        AdvChange c{*effect, value.is_null(), {}};
+        if (!c.clear) {
+            if (!value.is_object() || value.empty()) {
+                throw std::invalid_argument("fx_adv." + name + " must be null or an object of settings");
+            }
+            for (const auto& [key, v] : value.items()) {
+                const auto p = fxParamByName(*effect, key);
+                if (!p) throw std::invalid_argument("unknown setting \"fx_adv." + name + "." + key + "\"");
+                const FxParamSpec& spec = kFxParamSpecs[static_cast<std::size_t>(*p)];
+                c.params.emplace_back(*p, requireRange(v, "fx_adv." + name + "." + key, spec.min, spec.max));
+            }
+        }
+        out.push_back(std::move(c));
+    }
+    return out;
 }
 
 bool requireBool(const json& value, const char* key) {
@@ -107,16 +199,56 @@ std::size_t CommandHandler::resolve(const json& ref, const std::vector<Channel>&
                                 std::to_string(names.size() - 1));
 }
 
+// What the effects can do, so the GUI builds its controls from the engine's own limits.
+json CommandHandler::capabilities() {
+    static const json caps = [] {
+        json params = json::object();
+        for (std::size_t i = 0; i < kFxParamSpecs.size(); ++i) {
+            const FxParamSpec& spec = kFxParamSpecs[i];
+            // "order": JSON objects come out alphabetically, so the GUI sorts by this.
+            params[std::string(kStripEffectNames[static_cast<std::size_t>(spec.effect)])][std::string(spec.key)] = {
+                {"label", spec.label}, {"unit", spec.unit}, {"min", round2(spec.min)}, {"max", round2(spec.max)},
+                {"order", i}};
+        }
+        json types = json::array();
+        for (auto t : kEqBandTypeNames) types.push_back(t);
+        return json{{"fx_params", params},
+                    {"eq_types", types},
+                    {"eq_freq", {round2(kEqMinHz), round2(kEqMaxHz)}},
+                    {"eq_q", {round2(kEqMinQ), round2(kEqMaxQ)}},
+                    {"eq_gain", {round2(kEqMinDb), round2(kEqMaxDb)}}};
+    }();
+    json out = caps;
+    out["denoise"] = StripFx::denoiseAvailable();
+    return out;
+}
+
 json CommandHandler::state() const {
     json strips = json::array();
     for (std::size_t s = 0; s < strips_.size(); ++s) {
         json routes = json::object();
         for (std::size_t b = 0; b < buses_.size(); ++b) routes[buses_[b].name] = mixer_.route(s, b);
+        const StripFx& sfx = mixer_.stripFx(s);
         json fx = json::object();
-        for (std::size_t i = 0; i < kFxNames.size(); ++i) fx[kFxNames[i]] = fxField(mixer_.stripFx(s), i).load();
+        json params = json::object();
+        json custom = json::array();
+        for (std::size_t e = 0; e < kStripEffectCount; ++e) {
+            const auto effect = static_cast<StripEffect>(e);
+            const std::string name(kStripEffectNames[e]);
+            if (isKnobEffect(effect)) fx[name] = round2(sfx.knob(effect));
+            if (sfx.custom(effect)) custom.push_back(name);
+        }
+        for (std::size_t p = 0; p < kFxParamCount; ++p) {
+            const FxParamSpec& spec = kFxParamSpecs[p];
+            params[std::string(kStripEffectNames[static_cast<std::size_t>(spec.effect)])][std::string(spec.key)] =
+                round2(sfx.param(static_cast<FxParam>(p)));
+        }
         strips.push_back({{"name", strips_[s].name},
-                          {"eq", eqJson(mixer_.stripFx(s).eq)},
+                          {"eq", eqJson(sfx.eq)},
                           {"fx", fx},
+                          {"fx_params", params},
+                          {"fx_custom", custom},
+                          {"limiter", sfx.knob(StripEffect::Limiter) > 0.0F},
                           {"kind", kindName(strips_[s].kind)},
                           {"device", strips_[s].device},
                           {"gain_db", round1(mixer_.stripGainDb(s))},
@@ -127,14 +259,14 @@ json CommandHandler::state() const {
     json buses = json::array();
     for (std::size_t b = 0; b < buses_.size(); ++b) {
         buses.push_back({{"name", buses_[b].name},
-                         {"eq", eqJson(mixer_.busFx(b).eq)},
+                         {"eq", busEqJson(mixer_.busFx(b))},
                          {"limiter", mixer_.busFx(b).limiter.load()},
                          {"kind", kindName(buses_[b].kind)},
                          {"device", buses_[b].device},
                          {"gain_db", round1(mixer_.busGainDb(b))},
                          {"mute", mixer_.busMuted(b)}});
     }
-    return {{"strips", strips}, {"buses", buses}, {"capabilities", {{"denoise", StripFx::denoiseAvailable()}}}};
+    return {{"strips", strips}, {"buses", buses}, {"capabilities", capabilities()}};
 }
 
 json CommandHandler::takeMeters() {
@@ -163,23 +295,26 @@ CommandResult CommandHandler::setStrip(const json& request) {
     if (request.contains("gain_db")) gain = requireGain(request["gain_db"]);
     if (request.contains("mute")) mute = requireBool(request["mute"], "mute");
     if (request.contains("solo")) solo = requireBool(request["solo"], "solo");
+    std::optional<bool> limiter;
     std::vector<std::pair<int, float>> eqBands;
-    std::vector<std::pair<std::size_t, float>> fxValues;
+    std::vector<std::pair<StripEffect, float>> fxValues;
+    std::vector<AdvChange> advanced;
+    if (request.contains("limiter")) limiter = requireBool(request["limiter"], "limiter");
     if (request.contains("eq")) eqBands = parseEq(request["eq"]);
     if (request.contains("fx")) {
         const json& fx = request["fx"];
         if (!fx.is_object()) throw std::invalid_argument("fx must be an object like {\"comp\": 5}");
         for (const auto& [key, value] : fx.items()) {
-            std::size_t idx = kFxNames.size();
-            for (std::size_t i = 0; i < kFxNames.size(); ++i) if (key == kFxNames[i]) idx = i;
-            if (idx == kFxNames.size()) throw std::invalid_argument("unknown effect \"" + key + "\"");
+            const auto effect = stripEffectByName(key);
+            if (!effect || !isKnobEffect(*effect)) throw std::invalid_argument("unknown effect \"" + key + "\"");
             const float v = requireRange(value, "fx." + key, 0.0F, kKnobMax);
-            if (idx == 0 && v > 0.0F && !StripFx::denoiseAvailable()) {
+            if (*effect == StripEffect::Denoise && v > 0.0F && !StripFx::denoiseAvailable()) {
                 throw std::invalid_argument("denoiser not available (RNNoise library not installed)");
             }
-            fxValues.emplace_back(idx, v);
+            fxValues.emplace_back(*effect, v);
         }
     }
+    if (request.contains("fx_adv")) advanced = parseFxAdv(request["fx_adv"]);
     if (request.contains("routes")) {
         const json& r = request["routes"];
         if (!r.is_object()) throw std::invalid_argument("routes must be an object like {\"A1\": true}");
@@ -187,12 +322,20 @@ CommandResult CommandHandler::setStrip(const json& request) {
             routes.emplace_back(resolve(json(bus), buses_, "bus"), requireBool(on, "route"));
         }
     }
-    if (!gain && !mute && !solo && routes.empty() && eqBands.empty() && fxValues.empty()) {
+    if (!gain && !mute && !solo && !limiter && routes.empty() && eqBands.empty() && fxValues.empty() &&
+        advanced.empty()) {
         throw std::invalid_argument("nothing to change");
     }
 
-    applyEq(mixer_.stripFx(s).eq, eqBands);
-    for (const auto& [idx, v] : fxValues) fxField(mixer_.stripFx(s), idx).store(v);
+    StripFx& sfx = mixer_.stripFx(s);
+    applyEq(sfx.eq, eqBands);
+    // Knobs first, then advanced settings, so one request can set both (profiles do).
+    for (const auto& [effect, v] : fxValues) sfx.setKnob(effect, v);
+    if (limiter) sfx.setKnob(StripEffect::Limiter, *limiter ? 1.0F : 0.0F);
+    for (const AdvChange& c : advanced) {
+        if (c.clear) sfx.clearCustom(c.effect);
+        for (const auto& [p, v] : c.params) sfx.setParam(p, v);
+    }
     if (gain) mixer_.setStripGainDb(s, *gain);
     if (mute) mixer_.setStripMute(s, *mute);
     if (solo) mixer_.setStripSolo(s, *solo);
@@ -206,13 +349,13 @@ CommandResult CommandHandler::setBus(const json& request) {
     std::optional<float> gain;
     std::optional<bool> mute;
     std::optional<bool> limiter;
-    std::vector<std::pair<int, float>> eqBands;
+    std::vector<BandChange> eqBands;
     if (request.contains("gain_db")) gain = requireGain(request["gain_db"]);
     if (request.contains("mute")) mute = requireBool(request["mute"], "mute");
     if (request.contains("limiter")) limiter = requireBool(request["limiter"], "limiter");
-    if (request.contains("eq")) eqBands = parseEq(request["eq"]);
+    if (request.contains("eq")) eqBands = parseBusEq(request["eq"]);
     if (!gain && !mute && !limiter && eqBands.empty()) throw std::invalid_argument("nothing to change");
-    applyEq(mixer_.busFx(b).eq, eqBands);
+    applyBusEq(mixer_.busFx(b), eqBands);
     if (limiter) mixer_.busFx(b).limiter.store(*limiter);
     if (gain) mixer_.setBusGainDb(b, *gain);
     if (mute) mixer_.setBusMute(b, *mute);

@@ -30,6 +30,7 @@ ApplicationWindow {
 
     readonly property var busNames: EngineClient.buses.map(b => b.name)
     property string openFxFor: ""  // set by --open-fx (screenshots / QA)
+    property bool openFxAdvanced: false  // set by --fx-advanced
 
     function subtitleFor(name) {
         if (name.startsWith("H")) return qsTr("Hardware in")
@@ -115,9 +116,16 @@ ApplicationWindow {
                         onDeviceChosen: d => EngineClient.setStripDevice(index, d)
                         eq: modelData.eq
                         fx: modelData.fx
+                        fxParams: modelData.fx_params ?? ({})
+                        fxCustom: modelData.fx_custom ?? []
+                        caps: EngineClient.capabilities
+                        limiter: modelData.limiter ?? false
                         denoiseAvailable: EngineClient.denoiseAvailable
                         onEqMoved: (band, db) => EngineClient.setStripEq(index, band, db)
                         onFxMoved: (e, v) => EngineClient.setStripFx(index, e, v)
+                        onFxParamMoved: (e, k, v) => EngineClient.setStripFxParam(index, e, k, v)
+                        onFxReset: e => EngineClient.resetStripFx(index, e)
+                        onLimiterToggled: on => EngineClient.setStripLimiter(index, on)
                     }
                 }
             }
@@ -147,8 +155,9 @@ ApplicationWindow {
                         onMuteToggled: on => EngineClient.setBusMute(index, on)
                         onDeviceChosen: d => EngineClient.setBusDevice(index, d)
                         eq: modelData.eq
+                        caps: EngineClient.capabilities
                         limiter: modelData.limiter
-                        onEqMoved: (band, db) => EngineClient.setBusEq(index, band, db)
+                        onBusEqMoved: (band, field, value) => EngineClient.setBusEqBand(index, band, field, value)
                         onLimiterToggled: on => EngineClient.setBusLimiter(index, on)
                     }
                 }

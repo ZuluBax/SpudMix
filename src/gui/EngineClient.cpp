@@ -132,7 +132,8 @@ void EngineClient::handleMessage(const QJsonObject& message) {
 void EngineClient::applyState(const QJsonObject& state) {
     strips_ = state.value("strips").toArray().toVariantList();
     buses_ = state.value("buses").toArray().toVariantList();
-    denoiseAvailable_ = state.value("capabilities").toObject().value("denoise").toBool(false);
+    capabilities_ = state.value("capabilities").toObject().toVariantMap();
+    denoiseAvailable_ = capabilities_.value("denoise").toBool();
     emit stateChanged();
 }
 
@@ -200,6 +201,19 @@ void EngineClient::setStripFx(int strip, const QString& effect, double amount) {
 }
 void EngineClient::setBusEq(int bus, const QString& band, double db) {
     send({{"cmd", "set_bus"}, {"bus", bus}, {"eq", QJsonObject{{band, db}}}});
+}
+void EngineClient::setStripLimiter(int strip, bool on) {
+    send({{"cmd", "set_strip"}, {"strip", strip}, {"limiter", on}});
+}
+void EngineClient::setStripFxParam(int strip, const QString& effect, const QString& key, double value) {
+    send({{"cmd", "set_strip"}, {"strip", strip}, {"fx_adv", QJsonObject{{effect, QJsonObject{{key, value}}}}}});
+}
+void EngineClient::resetStripFx(int strip, const QString& effect) {
+    send({{"cmd", "set_strip"}, {"strip", strip}, {"fx_adv", QJsonObject{{effect, QJsonValue::Null}}}});
+}
+void EngineClient::setBusEqBand(int bus, int band, const QString& field, const QVariant& value) {
+    send({{"cmd", "set_bus"}, {"bus", bus},
+          {"eq", QJsonObject{{QString::number(band), QJsonObject{{field, QJsonValue::fromVariant(value)}}}}}});
 }
 void EngineClient::setBusLimiter(int bus, bool on) {
     send({{"cmd", "set_bus"}, {"bus", bus}, {"limiter", on}});
