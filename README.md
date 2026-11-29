@@ -73,6 +73,47 @@ mixer window ◄─────────── private control socket ──�
 - The mixer window is a separate program. Closing it never cuts your audio.
 - Details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
 
+## Streaming with OBS
+
+SpudMix can split your sound so your stream, your Discord call and your own headset each get
+a different mix. The **B buses (B1–B3)** are virtual microphones: each one carries only the
+inputs you send to it, and OBS or Discord can record from it like a normal mic.
+
+**1. Send each app to its own input.** In your desktop's volume settings (or in the app
+itself), set the output of your game to **SpudMix V2** and your music player or browser to
+**SpudMix V3**. Everything else plays on **SpudMix V1** if you make it your default output.
+
+**2. Choose what goes where.** Use each strip's **Sends to** buttons. A common setup:
+
+| Input | Your headset (A) | Stream (B1) | Discord (B2) |
+|---|---|---|---|
+| Mic (H1) | – | ✓ | ✓ |
+| PC sound (V1) | ✓ | ✓ | – |
+| Game (V2) | ✓ | ✓ | – |
+| Music (V3) | ✓ | – | – |
+
+Viewers hear the game and your voice but not your music, your Discord friends only hear
+you, and you hear everything. Double-click a bus name to rename it (e.g. B1 "Stream",
+B2 "Discord") so the mixer shows what each one is for.
+
+**3. Add it to OBS.** In Sources, click **+** → **Audio Input Capture (PipeWire or
+PulseAudio)** → choose **SpudMix B1**.
+
+**4. Set Discord's mic.** Discord → Settings → Voice & Video → Input Device → **SpudMix B2**.
+
+**5. Save it.** Settings → General → save a profile called "Streaming", so you can switch
+between your streaming and everyday setups in one click.
+
+Tips:
+- **Separate tracks for editing:** add B1, B2 and B3 as three OBS sources and give each one
+  its own track (Edit → Advanced Audio Properties). You can then change the game volume in
+  your recording later without changing your voice.
+- **Use the B buses, not "Monitor of SpudMix V…":** OBS also lists those, but they carry the
+  app's sound before SpudMix's fader, mute and effects.
+- **Ear protection:** each output has a limiter with an adjustable **Max level**, so a sudden
+  loud noise can't blast you or your viewers.
+- **Three mixes at most:** there are three B buses, so up to three separate mixes.
+
 ## Install
 
 ```bash
