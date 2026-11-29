@@ -128,6 +128,26 @@ Rectangle {
                 Layout.fillHeight: true
             }
 
+            // dB scale, lined up with the centre of the fader handle.
+            Item {
+                id: scale
+                Layout.fillHeight: true
+                implicitWidth: 22
+                Repeater {
+                    model: [12, 0, -12, -24, -36, -48, -60]
+                    Text {
+                        required property int modelData
+                        readonly property real pos: (modelData - Theme.faderMinDb) / (Theme.faderMaxDb - Theme.faderMinDb)
+                        text: modelData > 0 ? "+" + modelData : modelData
+                        color: modelData === 0 ? Theme.text : Theme.textDim
+                        font.pixelSize: 9
+                        font.family: "monospace"
+                        anchors.right: parent.right
+                        y: fader.topPadding + (1 - pos) * (fader.availableHeight - 16) + 8 - height / 2
+                    }
+                }
+            }
+
             Slider {
                 id: fader
                 orientation: Qt.Vertical
@@ -135,6 +155,8 @@ Rectangle {
                 to: Theme.faderMaxDb
                 stepSize: 0.5
                 Layout.fillHeight: true
+                // As wide as the handle, so the whole handle can be grabbed.
+                Layout.preferredWidth: 38
                 Accessible.name: qsTr("%1 gain").arg(root.name)
                 onMoved: root.gainMoved(value)
 
@@ -178,6 +200,20 @@ Rectangle {
             text: (root.gainDb > 0 ? "+" : "") + root.gainDb.toFixed(1) + " dB"
             color: Theme.text
             font.pixelSize: 13
+            font.family: "monospace"
+            Layout.alignment: Qt.AlignHCenter
+            Accessible.name: qsTr("%1 fader %2 dB").arg(root.name).arg(root.gainDb.toFixed(1))
+        }
+        // Live signal level. The peak is held and falls slowly so the number is readable.
+        Text {
+            id: levelText
+            property real held: -96
+            readonly property real now: Math.max(root.levels[0] ?? -96, root.levels[1] ?? -96)
+            onNowChanged: held = now > held ? now : Math.max(now, held - 0.5)
+            text: held <= Theme.faderMinDb ? qsTr("level: silent")
+                                           : qsTr("level: %1 dB").arg(Math.round(held))
+            color: held > 0 ? Theme.meterHigh : Theme.textDim
+            font.pixelSize: 11
             font.family: "monospace"
             Layout.alignment: Qt.AlignHCenter
         }

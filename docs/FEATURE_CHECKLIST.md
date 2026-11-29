@@ -28,7 +28,7 @@ Last updated: 2026-11-28 (Stage 6 complete, version 0.6.0)
 | Commands change the real audio | n/a | **tested** | Gain -6 dB, mute, route off and bus mute measured on a recording |
 | Qt 6 / QML main window | ✓ | **tested** | Rendered and checked by screenshot (offscreen) |
 | Channel strips with labels | ✓ | **tested** | Screenshot shows H1/V1/A1/B1 |
-| Gain faders (-60 to +12 dB) | ✓ | implemented | Double-click = 0 dB. Not yet clicked by a person |
+| Gain faders (-60 to +12 dB) | ✓ | **tested** | Mouse-drag test in `tests/qml` and confirmed by hand by the owner (2026-11-29); dB scale + live level number. 0.6.0 faders did not slide (fixed in 0.6.1) |
 | Live VU / peak meters | ✓ | **tested** | 30/s. Screenshot shows L/R levels during playback |
 | Mute | ✓ | implemented (GUI) / **tested** (engine) | |
 | Solo | ✓ | implemented (GUI) / **tested** (engine) | |

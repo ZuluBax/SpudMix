@@ -42,4 +42,4 @@ if [[ -z "${SPUDMIX_NO_SYSTEMD:-}" ]]; then
 fi
 echo "SpudMix $("$BIN/spudmix-engine" --version | cut -d' ' -f2) installed to $BIN."
 echo "Open it from your app menu (SpudMix), or run: spudmix"
-(( AUTOSTART )) || echo "Start the engine with: systemctl --user start spudmix-engine   (add --autostart to install.sh to start at login)"
+(( AUTOSTART )) || systemctl --user is-enabled --quiet spudmix-engine.service 2>/dev/null || echo "Start the engine with: systemctl --user start spudmix-engine   (add --autostart to install.sh to start at login)"

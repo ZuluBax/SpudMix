@@ -1,17 +1,19 @@
 # SpudMix Development Plan
 
-## Where we left off (2026-11-28)
+## Where we left off (2026-11-29)
 
-- **All six stages are done (version 0.6.0)** and pushed to GitHub.
-- All automated tests pass: 8 unit-test suites and 6 end-to-end tests on real PipeWire,
+- **Version 0.6.1 is installed on the owner's PC** (engine runs at login). Mic on H1, speakers
+  on A1, headset on A2. The first hands-on try found that faders would not slide; fixed in 0.6.1
+  with GUI window tests (`tests/qml`) that drive the real QML with the mouse.
+- All six stages are done and pushed to GitHub.
+- All automated tests pass: 9 test suites (incl. GUI window tests) and 6 end-to-end tests on real PipeWire,
   ALSA and sockets. Everything except the systemd test also passes under AddressSanitizer/UBSan.
 - **Not verified yet (needs a person or a risky action):**
-  1. Nobody has clicked through the GUI by hand (it's only been checked with screenshots and protocol tests).
+  1. The owner is now trying the GUI by hand; faders fixed and confirmed sliding by hand; other controls still awaiting their feedback.
   2. KDE's hotkey dialog (needs a person to confirm).
   3. Recovery after a PipeWire restart or sleep/resume (not tested, to avoid cutting live audio).
   4. A 1-hour run with several devices (only 60 s so far).
 - **Known, not reproduced:** a one-off engine exit code 143 during Stage 3 testing (8 retries clean).
-- **Not installed on the owner's PC yet:** that needs their OK (`scripts/install.sh --autostart`).
 - **Backlog:** recorder/player, 6-band parametric bus EQ, shared FX send/return buses, LV2 inserts,
   VBAN resampling, MIDI over VBAN, Flatpak, choosing the clock master device, bus modes.
 - **Decided:** MIT licence, public repo at github.com/ZuluBax/SpudMix (2026-11-28). The VBAN base

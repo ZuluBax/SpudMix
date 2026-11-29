@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(SpudMix VERSION 0.6.0 LANGUAGES CXX)
+project(SpudMix VERSION 0.6.1 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -122,4 +122,16 @@ if(SPUDMIX_BUILD_GUI)
   # Qt's own headers trip -Wconversion; keep it for our engine code only.
   target_compile_options(spudmix PRIVATE -Wno-conversion -Wno-shadow)
   install(TARGETS spudmix RUNTIME DESTINATION bin)
+
+  # Window tests: the real QML driven with simulated mouse input against a fake
+  # engine (tests/qml). Skipped when qmltestrunner is not installed.
+  if(BUILD_TESTING)
+    find_program(QMLTESTRUNNER NAMES qmltestrunner qmltestrunner6
+                 HINTS "${QT6_INSTALL_PREFIX}/${QT6_INSTALL_BINS}" /usr/lib64/qt6/bin /usr/lib/qt6/bin)
+    if(QMLTESTRUNNER)
+      add_test(NAME gui_window COMMAND "${CMAKE_SOURCE_DIR}/tests/qml/run.sh" "${QMLTESTRUNNER}")
+    else()
+      message(STATUS "qmltestrunner not found: GUI window tests skipped")
+    endif()
+  endif()
 endif()

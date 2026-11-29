@@ -89,10 +89,13 @@ ApplicationWindow {
             Row {
                 spacing: 8
                 Repeater {
-                    model: EngineClient.strips
+                    // Model is the COUNT, not the list: a new list from the engine
+                    // would make the Repeater destroy and rebuild every strip, which
+                    // kills a fader mid-drag and closes an open FX panel.
+                    model: EngineClient.strips.length
                     ChannelStrip {
-                        required property var modelData
                         required property int index
+                        readonly property var modelData: EngineClient.strips[index] ?? ({})
                         height: 430
                         name: modelData.name
                         subtitle: window.subtitleFor(modelData.name)
@@ -123,10 +126,13 @@ ApplicationWindow {
             Row {
                 spacing: 8
                 Repeater {
-                    model: EngineClient.buses
+                    // Model is the COUNT, not the list: a new list from the engine
+                    // would make the Repeater destroy and rebuild every strip, which
+                    // kills a fader mid-drag and closes an open FX panel.
+                    model: EngineClient.buses.length
                     ChannelStrip {
-                        required property var modelData
                         required property int index
+                        readonly property var modelData: EngineClient.buses[index] ?? ({})
                         height: 330
                         isBus: true
                         name: modelData.name

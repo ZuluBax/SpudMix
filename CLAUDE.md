@@ -7,6 +7,8 @@ Read `docs/DEVELOPMENT_PLAN.md` → "Where we left off", then `docs/FEATURE_CHEC
 
 ## Commands
 - Build + unit tests: `./scripts/build.sh` (runs inside the `spudmix-dev` distrobox automatically)
+- GUI window tests: `tests/qml/run.sh` (also run by build.sh via ctest). Any `Repeater` over engine
+  state must use the list's `.length` as model, or delegates get rebuilt mid-drag.
 - End-to-end audio test: `./tests/integration/passthrough_test.sh`
 - Run: `~/.cache/spudmix-build/spudmix-engine --help`
 

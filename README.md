@@ -98,6 +98,7 @@ On Bazzite and other immutable systems, use a distrobox. See
 Tests:
 
 ```bash
+tests/qml/run.sh                                    # mixer window driven by simulated mouse drags
 ./tests/integration/passthrough_test.sh             # real audio through SpudMix (silent on speakers)
 python3 -I tests/integration/control_test.py        # control commands really change the audio
 python3 -I tests/integration/routing_test.py        # 8x8 routing, device switching, replug

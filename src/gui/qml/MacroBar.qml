@@ -11,10 +11,13 @@ RowLayout {
 
     Text { text: qsTr("MACROS"); color: Theme.textDim; font.pixelSize: 12; font.bold: true }
     Repeater {
-        model: EngineClient.macros
+        // Count, not the list: rebuilding the buttons on every macro update would
+        // destroy a held button before its release, leaving push macros stuck on.
+        model: EngineClient.macros.length
         Button {
             id: btn
-            required property var modelData
+            required property int index
+            readonly property var modelData: EngineClient.macros[index] ?? ({})
             text: modelData.label
             implicitHeight: 30
             font.pixelSize: 12

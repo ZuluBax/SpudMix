@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.6.1 (2026-11-29): first hands-on fixes
+- **Fixed: faders would not slide.** Every engine reply rebuilt all the strips, destroying the
+  fader you were dragging. The FX panel also closed itself after each change, and a held "push"
+  macro button could stay stuck on. Strips and macro buttons now stay in place and just update.
+- **Fixed:** the fader's grab area was much narrower than its handle.
+- **New:** a dB scale beside each fader and a live "level" number under each strip.
+- **New:** GUI window tests (`tests/qml`): the real QML driven by simulated mouse drags against a
+  fake engine. They fail on 0.6.0 and pass now.
+
 ## 0.6.0 (2026-11-28): Stage 6, final application
 - Auto-saved session and named profiles; systemd user service with crash recovery;
   "Restart audio engine"; user-level install, uninstall and update scripts; menu entry and icon.
