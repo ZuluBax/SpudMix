@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.8.2 (2026-11-29): start when I log in
+- **Settings → General → "Start when I log in":** open the SpudMix window at login (optionally
+  minimised to the taskbar), and switch the audio engine's start-at-login on or off, with a warning
+  that SpudMix sound stops after a restart if the engine is off. Uses the standard XDG autostart
+  file (`~/.config/autostart/spudmix.desktop`) and `systemctl --user enable/disable`; no admin rights.
+- New `spudmix --minimized` option.
+
 ## 0.8.1 (2026-11-29): logo and quieter updates
 - **New logo** "Spud faders" (a golden potato with three mixer faders), chosen from three options;
   the window also sets it itself, so the taskbar shows it even if the menu entry is not matched.

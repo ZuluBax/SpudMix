@@ -66,6 +66,37 @@ Dialog {
                         Button { text: qsTr("Delete"); onClicked: EngineClient.command({ cmd: "delete_profile", name: modelData }) }
                     }
                 }
+                Label { text: qsTr("Start when I log in"); color: Theme.accent; font.bold: true; Layout.topMargin: 12 }
+                CheckBox {
+                    id: windowAtLogin
+                    text: qsTr("Open the SpudMix window when I log in")
+                    checked: Autostart.windowAtLogin
+                    onToggled: { Autostart.setWindowAtLogin(checked, startMin.checked); checked = Qt.binding(() => Autostart.windowAtLogin) }
+                }
+                CheckBox {
+                    id: startMin
+                    Layout.leftMargin: 28
+                    enabled: Autostart.windowAtLogin
+                    text: qsTr("Start minimised (just an icon in the taskbar)")
+                    checked: Autostart.startMinimised
+                    onToggled: { Autostart.setWindowAtLogin(true, checked); checked = Qt.binding(() => Autostart.startMinimised) }
+                }
+                CheckBox {
+                    text: qsTr("Start the audio engine when I log in (recommended)")
+                    enabled: Autostart.engineServiceInstalled
+                    checked: Autostart.engineAtLogin
+                    onToggled: { Autostart.setEngineAtLogin(checked); checked = Qt.binding(() => Autostart.engineAtLogin) }
+                }
+                Hint {
+                    text: !Autostart.engineServiceInstalled
+                          ? qsTr("The engine is not installed as a service yet, so it can't start by itself. Install SpudMix with scripts/install.sh --autostart.")
+                          : Autostart.engineAtLogin
+                            ? qsTr("The engine does the actual mixing. It runs in the background even when this window is closed.")
+                            : qsTr("Warning: with this off, SpudMix's sound stops after you restart the PC until you start the engine yourself.")
+                    color: Autostart.engineServiceInstalled && !Autostart.engineAtLogin ? Theme.muteOn : Theme.textDim
+                }
+                Text { text: Autostart.lastError; color: Theme.muteOn; visible: text !== ""; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+
                 Label { text: qsTr("Audio engine"); color: Theme.accent; font.bold: true; Layout.topMargin: 12 }
                 Hint {
                     text: qsTr("Version %1 · %2 · settings in %3")

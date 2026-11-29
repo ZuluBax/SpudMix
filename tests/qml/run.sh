@@ -14,7 +14,7 @@ cp "$HERE/../../src/gui/qml/"*.qml "$HERE/mocks/"*.qml "$MOD/"
   echo "module SpudMix"
   for f in "$MOD"/*.qml; do
     n="$(basename "$f" .qml)"
-    case "$n" in Theme|EngineClient|Hotkeys) echo "singleton $n 1.0 $n.qml" ;; *) echo "$n 1.0 $n.qml" ;; esac
+    case "$n" in Theme|EngineClient|Hotkeys|Autostart) echo "singleton $n 1.0 $n.qml" ;; *) echo "$n 1.0 $n.qml" ;; esac
   done
 } > "$MOD/qmldir"
 QT_QPA_PLATFORM="${QT_QPA_PLATFORM:-offscreen}" "$RUNNER" -import "$WORK" -input "$HERE/tst_mixer_window.qml"

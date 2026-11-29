@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(SpudMix VERSION 0.8.1 LANGUAGES CXX)
+project(SpudMix VERSION 0.8.2 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -100,7 +100,7 @@ if(SPUDMIX_BUILD_GUI)
   qt_standard_project_setup(REQUIRES 6.5)
   qt_policy(SET QTP0004 NEW)  # generate qmldir for the qml/ subfolder
   qt_add_executable(spudmix src/gui/main.cpp src/gui/EngineClient.cpp src/gui/EngineClient.hpp
-    src/gui/Hotkeys.cpp src/gui/Hotkeys.hpp)
+    src/gui/Hotkeys.cpp src/gui/Hotkeys.hpp src/gui/Autostart.cpp src/gui/Autostart.hpp)
   set_source_files_properties(src/gui/qml/Theme.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
   qt_add_qml_module(spudmix
     URI SpudMix
@@ -127,6 +127,13 @@ if(SPUDMIX_BUILD_GUI)
   # Window tests: the real QML driven with simulated mouse input against a fake
   # engine (tests/qml). Skipped when qmltestrunner is not installed.
   if(BUILD_TESTING)
+    # Start-at-login file handling (needs only Qt Core/Qml, no window).
+    add_executable(test_autostart tests/test_autostart.cpp src/gui/Autostart.cpp src/gui/Autostart.hpp)
+    set_target_properties(test_autostart PROPERTIES AUTOMOC ON)
+    target_include_directories(test_autostart PRIVATE src/gui)
+    target_link_libraries(test_autostart PRIVATE Qt6::Core Qt6::Qml)
+    target_compile_options(test_autostart PRIVATE -Wno-conversion -Wno-shadow)
+    add_test(NAME autostart COMMAND test_autostart)
     find_program(QMLTESTRUNNER NAMES qmltestrunner qmltestrunner6
                  HINTS "${QT6_INSTALL_PREFIX}/${QT6_INSTALL_BINS}" /usr/lib64/qt6/bin /usr/lib/qt6/bin)
     if(QMLTESTRUNNER)

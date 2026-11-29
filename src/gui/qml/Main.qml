@@ -306,6 +306,7 @@ ApplicationWindow {
 
     MacroEditor { id: macroEditor; anchors.centerIn: parent }
     SettingsDialog { id: settings; anchors.centerIn: parent }
+    function openSettingsDialog() { settings.open() }
     Component.onCompleted: if (openSettings) settings.open()
 
     // Hotkey presses arrive from the desktop portal; run the macro in the engine.

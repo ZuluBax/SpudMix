@@ -105,6 +105,7 @@ Last updated: 2026-11-28 (Stage 6 complete, version 0.6.0)
 | Auto-save and restore the whole setup | ✓ | **tested** | session.json every 2 s if changed, and at shutdown |
 | Named profiles: save / load / delete | ✓ (XML) | **tested** | JSON; loading goes through validated commands |
 | Start with the desktop session | ✓ | **tested** (transient unit) | systemd user service; `install.sh --autostart` |
+| "Start when I log in" setting (window, minimised, engine) | ✓ | **tested** (unit + window) | 0.8.2. XDG autostart file + `systemctl --user enable/disable`. A real login not tried yet |
 | Restart if the engine crashes | n/a | **tested** | `kill -9` → back in ~1.5 s with settings intact |
 | "Restart audio engine" button | ✓ | **tested** | Only when running as the service (`--service`) |
 | Device recovery after unplug/replug | ✓ | **tested** | Since Stage 3 (`routing_test.py`) |

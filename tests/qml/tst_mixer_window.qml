@@ -248,6 +248,22 @@ TestCase {
         compare(c, Math.round(c * 2) / 2)
     }
 
+    function test_start_at_login_setting() {
+        win.openSettingsDialog()
+        const box = find(win.Overlay.overlay, x => x.toString().startsWith("CheckBox") && x.text === "Open the SpudMix window when I log in")
+        tryVerify(() => box !== null && box.visible, 1000, "start-at-login checkbox not shown")
+        const minBox = find(win.Overlay.overlay, x => x.toString().startsWith("CheckBox") && x.text.startsWith("Start minimised"))
+        verify(!minBox.enabled, "minimised option should wait until start-at-login is on")
+        mouseClick(box)
+        compare(Autostart.windowAtLogin, true)
+        tryVerify(() => minBox.enabled, 1000)
+        mouseClick(minBox)
+        compare(Autostart.startMinimised, true)
+        compare(Autostart.log[Autostart.log.length - 1], "window true true")
+        mouseClick(box)  // off again
+        compare(Autostart.windowAtLogin, false)
+    }
+
     function test_push_macro_releases() {
         const btn = find(win.contentItem, x => x.text === "Talk" && x.toString().startsWith("Button"))
         verify(btn !== null)

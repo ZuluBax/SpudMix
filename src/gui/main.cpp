@@ -2,6 +2,7 @@
 //
 //   spudmix                       open the mixer
 //   spudmix --screenshot out.png  render once, save a PNG and exit (used for QA)
+//   spudmix --minimized           start minimised (the "start at login" entry uses this)
 #include <QCommandLineParser>
 #include <QGuiApplication>
 #include <QIcon>
@@ -28,6 +29,8 @@ int main(int argc, char* argv[]) {
     parser.addOption(openFx);
     const QCommandLineOption fxAdvanced("fx-advanced", "With --open-fx: show the advanced settings (QA).");
     parser.addOption(fxAdvanced);
+    const QCommandLineOption minimized("minimized", "Start minimised to the taskbar (used when starting at login).");
+    parser.addOption(minimized);
     const QCommandLineOption openSettings("open-settings", "Open the settings window on start (QA).");
     parser.addOption(openSettings);
     parser.process(app);
@@ -38,6 +41,9 @@ int main(int argc, char* argv[]) {
     engine.setInitialProperties({{"openFxFor", parser.value(openFx)}, {"openSettings", parser.isSet(openSettings)},
                                   {"openFxAdvanced", parser.isSet(fxAdvanced)}});
     engine.loadFromModule("SpudMix", "Main");
+    if (parser.isSet(minimized) && !parser.isSet(screenshot) && !engine.rootObjects().isEmpty()) {
+        if (auto* window = qobject_cast<QQuickWindow*>(engine.rootObjects().constFirst())) window->showMinimized();
+    }
 
     if (parser.isSet(screenshot) && !engine.rootObjects().isEmpty()) {
         auto* window = qobject_cast<QQuickWindow*>(engine.rootObjects().constFirst());
