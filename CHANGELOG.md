@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.8.0 (2026-11-29): new look ("D")
+- One VoiceMeeter-style row of colour-coded sections: **Mics & instruments** (H), **Apps** (V),
+  **You hear** (A, blue) and **Apps hear** (B, purple), with plain-English hints.
+- **Rename strips** (double-click the name, or ⋯ → Rename). The H1/A1 code stays as a coloured tag.
+  Names are saved by the engine (session and profiles).
+- **Hide strips** you don't use (⋯ → Hide; they keep working). Hardware strips without a device are
+  hidden; **+ Add** in a section shows the next one.
+- Inputs route with a **"Sends to" list by name** (dot in the colour of where it goes) instead of
+  A1–B3 buttons; buttons say Mute / Solo / Effects.
+- **Status bar** (sample rate, buffer delay, engine CPU), a colour legend and a **?** help panel.
+- Meters are lined up with the dB scale.
+- **Ear protection on every output:** the output limiter's **Max level** is now adjustable
+  (-30 to 0 dB, default -1 dB) right in the output's Effects panel, so sudden loud sounds can be
+  capped at a comfortable level. Saved in the session and profiles (`limiter_ceiling` on `set_bus`).
+- Protocol: `label` and `hidden` on `set_strip` / `set_bus` and in `state`; `engine_info.audio`.
+
 ## 0.7.0 (2026-11-29): more filters
 - **Mic (input strips):** new **Low cut** (24 dB/octave high-pass for rumble and hum),
   **De-esser** (dynamic treble cut that only acts on "sss" sounds) and an optional **mic limiter**

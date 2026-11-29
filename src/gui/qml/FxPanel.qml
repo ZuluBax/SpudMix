@@ -19,6 +19,7 @@ Popup {
     property var fxCustom: []        // strip: effects with custom settings
     property var caps: ({})          // engine limits (capabilities)
     property bool limiter: true
+    property real limiterCeiling: -1   // buses: the "max level"
     property bool denoiseAvailable: false
     property bool advanced: false
 
@@ -28,6 +29,7 @@ Popup {
     signal fxReset(string effect)
     signal limiterToggled(bool on)
     signal busEqMoved(int band, string field, var value)
+    signal ceilingMoved(real db)
 
     modal: true
     focus: true
@@ -284,9 +286,10 @@ Popup {
                 }
             }
 
+            // Ear protection: shown always (not under Advanced), because it matters.
+            SectionTitle { visible: root.isBus; text: qsTr("EAR PROTECTION") }
             RowLayout {
                 visible: root.isBus
-                Layout.topMargin: 8
                 Switch {
                     id: lim
                     checked: root.limiter
@@ -294,9 +297,22 @@ Popup {
                     onToggled: { root.limiterToggled(checked); checked = Qt.binding(() => root.limiter) }
                 }
                 Text {
-                    text: qsTr("Limiter (keeps output under -1 dB; protects ears and speakers)")
-                    color: Theme.text; font.pixelSize: 12; wrapMode: Text.WordWrap; Layout.fillWidth: true
+                    text: root.limiter ? qsTr("Limiter on: nothing gets louder than the max level below")
+                                       : qsTr("Limiter OFF: sudden loud sounds are not stopped")
+                    color: root.limiter ? Theme.text : Theme.muteOn
+                    font.pixelSize: 12; wrapMode: Text.WordWrap; Layout.fillWidth: true
                 }
+            }
+            FxSlider {
+                visible: root.isBus
+                enabled: root.limiter
+                label: qsTr("Max level")
+                hint: qsTr("The loudest this output can ever get. Lower it (e.g. -12 dB) to protect your ears from sudden loud noises.")
+                unit: "dB"
+                from: (root.caps.bus_ceiling ?? [-30, 0])[0]
+                to: (root.caps.bus_ceiling ?? [-30, 0])[1]
+                value: root.limiterCeiling
+                onMoved: v => root.ceilingMoved(v)
             }
             Button { text: qsTr("Close"); Layout.alignment: Qt.AlignRight; onClicked: root.close() }
         }

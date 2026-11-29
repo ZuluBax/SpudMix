@@ -27,6 +27,15 @@ the same commands.
 - `gain_db` must be a number from **-60 to +12**. Booleans must be real `true`/`false`.
 - **All fields are checked before anything is applied.** One bad field means nothing changes.
 - `fx.denoise` is refused when `state.capabilities.denoise` is false (RNNoise not installed).
+- **Names and hiding (0.8).** `set_strip` / `set_bus` accept `"label":"Mic"` (text, trimmed, at most
+  32 bytes, no control characters; `""` = no name) and `"hidden":true|false` (the GUI hides it; audio
+  is unaffected). Both appear in `state` and are saved in the session and profiles. The code (`name`,
+  e.g. `H1`) never changes and is what scripts use.
+- **Output max level (0.8).** `set_bus` accepts `"limiter_ceiling": -12` (-30 to 0 dB, default -1):
+  while the bus limiter is on, nothing on that output gets louder than this. In `state` as
+  `limiter_ceiling`; range in `state.capabilities.bus_ceiling`.
+- **`engine_info`** also returns `audio`: `{"rate":48000,"quantum":1024,"latency_ms":21.3,"cpu_percent":0.8}`
+  (CPU is the engine's own use since the previous call, in percent of one core).
 - **Strip effects (0.7).** In `state`, each strip has `fx` (knobs), `limiter`, `fx_params` (the
   settings in use, e.g. `fx_params.comp.ratio`) and `fx_custom` (effects with custom settings).
   Advanced settings and their ranges:

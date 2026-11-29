@@ -33,6 +33,10 @@ inline constexpr float kEqMinDb = -12.0F;
 inline constexpr float kEqMaxDb = 12.0F;
 inline constexpr float kKnobMax = 10.0F;
 inline constexpr float kLimiterCeilingDb = -1.0F;
+// Output (bus) limiter "max level" range: low enough to protect ears from
+// sudden loud sounds, and never above 0 dBFS.
+inline constexpr float kBusCeilingMinDb = -30.0F;
+inline constexpr float kBusCeilingMaxDb = 0.0F;
 
 struct EqSettings {
     std::atomic<float> low{0.0F}, mid{0.0F}, high{0.0F};  // dB
@@ -175,6 +179,7 @@ public:
 
     std::array<EqBand, kBusEqBands> eq;
     std::atomic<bool> limiter{true};  // on by default: protects ears and speakers
+    std::atomic<float> limiterCeiling{kLimiterCeilingDb};  // dB; nothing gets louder than this
 
     [[nodiscard]] bool eqActive() const;
     void processEq(float* l, float* r, std::uint32_t n, float sampleRate);       // RT
@@ -186,6 +191,7 @@ private:
     std::array<bool, kBusEqBands> bandOn_{};
     dsp::Limiter limiterFx_;
     float limiterRate_ = 0.0F;
+    float limiterAppliedCeiling_ = 1.0F;  // impossible value: configure on first use
 };
 
 // Shared 3-band EQ design for the strips.

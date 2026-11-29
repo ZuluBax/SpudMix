@@ -310,6 +310,35 @@ void testBusSixBandEq() {
     CHECK(std::fabs(busEqGainDb(fx4, 25.0F) - 6.0F) < 0.6F);
     CHECK(std::fabs(busEqGainDb(fx4, 2000.0F)) < 0.2F);
 }
+
+void testBusMaxLevelProtectsEars() {
+    BusFx fx;
+    CHECK(fx.limiter.load() && fx.limiterCeiling.load() == -1.0F);  // safe defaults
+    fx.limiterCeiling = -12.0F;
+    auto l = sine(1000.0F, 1.0F, 48000);  // 0 dBFS: a "sudden loud noise" 12 dB over the cap
+    auto r = l;
+    fx.processLimiter(l.data(), r.data(), 48000, kRate);
+    float peak = 0;
+    for (std::size_t i = 0; i < l.size(); ++i) peak = std::max({peak, std::fabs(l[i]), std::fabs(r[i])});
+    CHECK(peak <= dbToGain(-12.0F) + 1e-6F);  // every sample, including the very first
+    CHECK(peak > dbToGain(-12.0F) * 0.95F);
+    // Lowering it while sound plays takes effect at once.
+    fx.limiterCeiling = -20.0F;
+    auto l2 = sine(1000.0F, 1.0F, 4800);
+    auto r2 = l2;
+    fx.processLimiter(l2.data(), r2.data(), 4800, kRate);
+    float peak2 = 0;
+    for (float s : l2) peak2 = std::max(peak2, std::fabs(s));
+    CHECK(peak2 <= dbToGain(-20.0F) + 1e-6F);
+    // Quiet sound under the cap is untouched.
+    BusFx quiet;
+    quiet.limiterCeiling = -12.0F;
+    auto q = sine(1000.0F, 0.1F, 4800);  // -20 dBFS
+    auto qr = q;
+    const auto original = q;
+    quiet.processLimiter(q.data(), qr.data(), 4800, kRate);
+    CHECK(q == original);
+}
 }  // namespace
 
 int main() {
@@ -329,6 +358,7 @@ int main() {
     testAutoAndCustomSettings();
     testCustomSettingsChangeTheSound();
     testLowCutOnStripIsOffByDefault();
+    testBusMaxLevelProtectsEars();
     testBusSixBandEq();
     if (failures == 0) std::puts("All effects tests passed.");
     return failures == 0 ? 0 : 1;

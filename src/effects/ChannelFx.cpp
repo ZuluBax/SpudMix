@@ -257,9 +257,11 @@ void BusFx::processEq(float* l, float* r, std::uint32_t n, float sampleRate) {
 }
 
 void BusFx::processLimiter(float* l, float* r, std::uint32_t n, float sampleRate) {
-    if (sampleRate != limiterRate_) {
-        limiterFx_.configure(kLimiterCeilingDb, sampleRate);
+    const float ceiling = limiterCeiling.load(relaxed);
+    if (sampleRate != limiterRate_ || ceiling != limiterAppliedCeiling_) {
+        limiterFx_.configure(ceiling, sampleRate);
         limiterRate_ = sampleRate;
+        limiterAppliedCeiling_ = ceiling;
     }
     limiterFx_.process(l, r, n);
 }

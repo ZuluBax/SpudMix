@@ -14,6 +14,10 @@
   3. Recovery after a PipeWire restart or sleep/resume (not tested, to avoid cutting live audio).
   4. A 1-hour run with several devices (only 60 s so far).
 - **Known, not reproduced:** a one-off engine exit code 143 during Stage 3 testing (8 retries clean).
+- **0.8.0 (2026-11-29): new look "D"** (chosen by the owner from 4 mockups): colour-coded one-row
+  console, rename/hide strips, named "Sends to" routing, status bar, ? help. Window tests pass.
+  **Not yet tried by hand.** The README screenshot still shows the old look (needs a screenshot
+  without the owner's device names).
 - **0.7.0 (2026-11-29): more filters.** Mic: low cut, de-esser, mic limiter; advanced settings for
   every effect; output buses: 6-band EQ. Unit, window and live PipeWire tests pass; CPU 4.3 % of one
   core with everything on. **Not yet tried by hand by the owner.**

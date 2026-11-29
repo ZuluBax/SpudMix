@@ -33,6 +33,9 @@ public:
     [[nodiscard]] const std::string& lastError() const { return error_; }
     // Set before audio starts flowing (or while it is safe); read by the RT thread.
     void setTap(AudioTap* tap) { tap_.store(tap); }
+    // Last seen graph clock (0 until audio has run). For the status bar.
+    [[nodiscard]] std::uint32_t sampleRate() const { return rate_.load(std::memory_order_relaxed); }
+    [[nodiscard]] std::uint32_t quantum() const { return quantum_.load(std::memory_order_relaxed); }
 
 private:
     static const pw_filter_events kEvents;
@@ -58,6 +61,7 @@ private:
     std::vector<std::vector<float>> scratch_;
     std::vector<std::vector<float>> inScratch_;  // writable copies of strip inputs (for taps)
     std::atomic<AudioTap*> tap_{nullptr};
+    std::atomic<std::uint32_t> rate_{0}, quantum_{0};
 };
 
 }  // namespace spudmix

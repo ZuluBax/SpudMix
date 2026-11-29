@@ -273,6 +273,45 @@ void testBusSixBandEqProtocol() {
     CHECK(eq[2].gain == 0.0F && std::fabs(f.mixer.busGainDb(0)) < 0.05F);  // nothing half-applied
 }
 
+void testLabelsAndHiding() {
+    Fixture f;
+    json st = f.send(R"({"cmd":"get_state"})")["state"];
+    CHECK(st["strips"][0]["label"] == "" && st["strips"][0]["hidden"] == false);
+    CHECK(f.send(R"({"cmd":"set_strip","strip":"H1","label":"  Mic  "})")["ok"] == true);
+    CHECK(f.send(R"({"cmd":"set_bus","bus":"B1","label":"Stream","hidden":true})")["ok"] == true);
+    st = f.send(R"({"cmd":"get_state"})")["state"];
+    CHECK(st["strips"][0]["label"] == "Mic");  // trimmed
+    CHECK(st["buses"][1]["label"] == "Stream" && st["buses"][1]["hidden"] == true);
+    CHECK(st["strips"][0]["name"] == "H1");    // the code never changes
+    CHECK(f.send(R"({"cmd":"set_strip","strip":"H1","label":""})")["ok"] == true);  // back to no name
+    CHECK(f.send(R"({"cmd":"get_state"})")["state"]["strips"][0]["label"] == "");
+    CHECK(f.send(R"({"cmd":"set_strip","strip":"H1","label":"Mic é"})")["ok"] == true);  // UTF-8 is fine
+    const char* bad[] = {
+        R"({"cmd":"set_strip","strip":"H1","label":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"})",
+        R"({"cmd":"set_strip","strip":"H1","label":"bad\nname"})",
+        R"({"cmd":"set_strip","strip":"H1","label":5})",
+        R"({"cmd":"set_strip","strip":"H1","hidden":"yes"})",
+        R"({"cmd":"set_strip","strip":"H1","mute":true,"label":"ok","hidden":1})",
+    };
+    for (const char* b : bad) CHECK(f.send(b)["ok"] == false);
+    CHECK(!f.mixer.stripMuted(0));
+    CHECK(f.send(R"({"cmd":"get_state"})")["state"]["strips"][0]["label"] == "Mic é");  // unchanged
+}
+
+void testBusMaxLevel() {
+    Fixture f;
+    CHECK(f.send(R"({"cmd":"get_state"})")["state"]["buses"][0]["limiter_ceiling"] == -1.0);
+    CHECK(f.send(R"({"cmd":"set_bus","bus":"A1","limiter_ceiling":-12})")["ok"] == true);
+    CHECK(f.mixer.busFx(0).limiterCeiling.load() == -12.0F);
+    CHECK(f.send(R"({"cmd":"get_state"})")["state"]["buses"][0]["limiter_ceiling"] == -12.0);
+    CHECK(f.send(R"({"cmd":"get_state"})")["state"]["capabilities"]["bus_ceiling"] == json::array({-30.0, 0.0}));
+    CHECK(f.send(R"({"cmd":"set_bus","bus":"A1","limiter_ceiling":3})")["ok"] == false);    // above 0 dBFS
+    CHECK(f.send(R"({"cmd":"set_bus","bus":"A1","limiter_ceiling":-31})")["ok"] == false);
+    CHECK(f.send(R"({"cmd":"set_bus","bus":"A1","limiter_ceiling":"low"})")["ok"] == false);
+    CHECK(f.send(R"({"cmd":"set_bus","bus":"A1","gain_db":-5,"limiter_ceiling":99})")["ok"] == false);
+    CHECK(f.mixer.busFx(0).limiterCeiling.load() == -12.0F && std::fabs(f.mixer.busGainDb(0)) < 0.05F);
+}
+
 void testSubscribe() {
     Fixture f;
     auto r = f.handler.handle(R"({"cmd":"subscribe"})");
@@ -306,6 +345,8 @@ int main() {
     testRejectsBadInputWithoutPartialChanges();
     testNewFiltersAndAdvancedSettings();
     testBusSixBandEqProtocol();
+    testLabelsAndHiding();
+    testBusMaxLevel();
     testSubscribe();
     testMetersInDb();
     testStateShowsKindAndDevice();

@@ -89,6 +89,8 @@ void EngineNode::onProcess(void* data, spa_io_position* position) {
     const auto frames = static_cast<std::uint32_t>(position->clock.duration);
     // clock.rate is a fraction 1/denom, so denom is the sample rate (e.g. 48000).
     const float rate = position->clock.rate.denom > 0 ? static_cast<float>(position->clock.rate.denom) : 48000.0F;
+    self->rate_.store(static_cast<std::uint32_t>(rate), std::memory_order_relaxed);
+    self->quantum_.store(frames, std::memory_order_relaxed);
 #if defined(__SSE__)
     // Tiny "denormal" numbers in reverb/filter tails can be 100x slower to
     // compute and cause dropouts. Flush them to zero on this RT thread.

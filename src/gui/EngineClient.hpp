@@ -34,6 +34,8 @@ class EngineClient : public QObject {
     Q_PROPERTY(QVariantMap midi READ midi NOTIFY settingsChanged)
     Q_PROPERTY(QVariantList profiles READ profiles NOTIFY settingsChanged)
     Q_PROPERTY(QVariantMap info READ info NOTIFY settingsChanged)
+    // Sample rate, delay and engine CPU for the status bar; refreshed every 2 s.
+    Q_PROPERTY(QVariantMap audioStatus READ audioStatus NOTIFY audioStatusChanged)
 
 public:
     explicit EngineClient(QObject* parent = nullptr);
@@ -55,6 +57,7 @@ public:
     [[nodiscard]] QVariantMap midi() const { return midi_; }
     [[nodiscard]] QVariantList profiles() const { return profiles_; }
     [[nodiscard]] QVariantMap info() const { return info_; }
+    [[nodiscard]] QVariantMap audioStatus() const { return audioStatus_; }
 
     Q_INVOKABLE void setStripGain(int strip, double db);
     Q_INVOKABLE void setStripMute(int strip, bool on);
@@ -89,6 +92,7 @@ signals:
     void devicesChanged();
     void macrosChanged();
     void settingsChanged();
+    void audioStatusChanged();
 
 private:
     void tryConnect();
@@ -102,6 +106,7 @@ private:
 
     QLocalSocket socket_;
     QTimer retry_;
+    QTimer statusTimer_;
     QByteArray buffer_;
     QVariantList strips_;
     QVariantList buses_;
@@ -118,4 +123,5 @@ private:
     QVariantMap midi_;
     QVariantList profiles_;
     QVariantMap info_;
+    QVariantMap audioStatus_;
 };

@@ -26,9 +26,11 @@
 #include <pipewire/pipewire.h>
 #include <spa/utils/result.h>
 
+#include <sys/resource.h>
 #include <unistd.h>
 
 #include <algorithm>
+#include <cmath>
 #include <csignal>
 #include <cstdio>
 #include <cstdlib>
@@ -194,8 +196,10 @@ public:
         // started from a terminal inside a systemd-managed session inherits it.)
         const bool service = app_.opt.service;
         if (cmd == "engine_info") {
-            return CommandResult{{{"ok", true}, {"version", SPUDMIX_VERSION}, {"service", service},
-                                  {"config_dir", app_.store->directory()}}, false, std::nullopt, std::nullopt};
+            nlohmann::json reply = {{"ok", true}, {"version", SPUDMIX_VERSION}, {"service", service},
+                          {"config_dir", app_.store->directory()}};
+            reply["audio"] = audioStatus();
+            return CommandResult{reply, false, std::nullopt, std::nullopt};
         }
         if (cmd != "restart_engine") return std::nullopt;
         if (!service) {
@@ -212,7 +216,29 @@ public:
     }
 
 private:
+    // Sample rate, buffer delay and the engine's CPU use since the last call
+    // (percent of one core), for the GUI's status bar.
+    nlohmann::json audioStatus() {
+        const std::uint32_t rate = app_.engine ? app_.engine->sampleRate() : 0;
+        const std::uint32_t quantum = app_.engine ? app_.engine->quantum() : 0;
+        rusage ru{};
+        getrusage(RUSAGE_SELF, &ru);
+        const double cpuSec = static_cast<double>(ru.ru_utime.tv_sec + ru.ru_stime.tv_sec) +
+                              static_cast<double>(ru.ru_utime.tv_usec + ru.ru_stime.tv_usec) / 1e6;
+        timespec now{};
+        clock_gettime(CLOCK_MONOTONIC, &now);
+        const double wall = static_cast<double>(now.tv_sec) + static_cast<double>(now.tv_nsec) / 1e9;
+        double cpu = 0.0;
+        if (lastWall_ > 0.0 && wall - lastWall_ > 0.2) cpu = 100.0 * (cpuSec - lastCpu_) / (wall - lastWall_);
+        else cpu = lastPercent_;
+        if (wall - lastWall_ > 0.2) { lastCpu_ = cpuSec; lastWall_ = wall; lastPercent_ = cpu; }
+        nlohmann::json out = {{"rate", rate}, {"quantum", quantum}, {"cpu_percent", std::round(cpu * 10.0) / 10.0}};
+        out["latency_ms"] = rate > 0 ? std::round(1000.0 * quantum / rate * 10.0) / 10.0 : 0.0;
+        return out;
+    }
+
     App& app_;
+    double lastCpu_ = 0.0, lastWall_ = 0.0, lastPercent_ = 0.0;
 };
 
 void onCoreDone(void* data, std::uint32_t id, int seq) {

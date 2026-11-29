@@ -118,6 +118,32 @@ void testAdvancedSettingsInProfiles() {
     CHECK(r.mixer.busFx(0).eq[2].gain == 5.0F && r.mixer.busFx(0).eq[2].freq == 700.0F);
 }
 
+void testLabelsSurviveRestart() {
+    const std::string dir = tempDir();
+    {
+        Rig a(dir);
+        a.send({{"cmd", "set_strip"}, {"strip", "H1"}, {"label", "Mic"}});
+        a.send({{"cmd", "set_bus"}, {"bus", "B1"}, {"label", "Stream"}, {"hidden", true}});
+        a.profiles.saveSessionIfChanged();
+    }
+    Rig b(dir);
+    b.profiles.restoreSession();
+    const json st = b.handler.state();
+    CHECK(st["strips"][0]["label"] == "Mic" && st["buses"][1]["label"] == "Stream" && st["buses"][1]["hidden"] == true);
+}
+
+void testBusMaxLevelSaved() {
+    const std::string dir = tempDir();
+    {
+        Rig a(dir);
+        a.send({{"cmd", "set_bus"}, {"bus", "A1"}, {"limiter_ceiling", -15}});
+        a.profiles.saveSessionIfChanged();
+    }
+    Rig b(dir);
+    b.profiles.restoreSession();
+    CHECK(b.mixer.busFx(0).limiterCeiling.load() == -15.0F);
+}
+
 void testOldProfileFormatStillLoads() {
     Rig r(tempDir());
     // A 0.6 profile: 3-band bus EQ, no fx_adv, no strip limiter.
@@ -135,6 +161,8 @@ int main() {
     testNamedProfiles();
     testBadProfileContentIsSafe();
     testAdvancedSettingsInProfiles();
+    testLabelsSurviveRestart();
+    testBusMaxLevelSaved();
     testOldProfileFormatStillLoads();
     if (failures == 0) std::puts("All profile tests passed.");
     return failures == 0 ? 0 : 1;

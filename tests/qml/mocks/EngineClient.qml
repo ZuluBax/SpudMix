@@ -28,7 +28,7 @@ QtObject {
             limiter: { ceiling: { label: "Ceiling", unit: "dB", min: -20, max: 0 } }
         },
         eq_types: ["peak", "low_shelf", "high_shelf", "low_cut", "high_cut"],
-        eq_freq: [20, 20000], eq_q: [0.3, 10], eq_gain: [-12, 12]
+        eq_freq: [20, 20000], eq_q: [0.3, 10], eq_gain: [-12, 12], bus_ceiling: [-30, 0]
     })
     property var macros: []
     property var vban: ({})
@@ -36,12 +36,15 @@ QtObject {
     property var midi: ({})
     property var profiles: []
     property var info: ({})
+    property var audioStatus: ({ rate: 48000, quantum: 1024, latency_ms: 21.3, cpu_percent: 2 })
     signal settingsChanged()
     signal stateChanged()
     property var log: []   // every request, for the tests
 
     function reset() {
-        const strip = n => ({ name: n, kind: n[0] === "H" ? "hardware" : "virtual", device: "", gain_db: 0,
+        // H1 has a device (shown); H2 has none (hidden until "+ Add").
+        const strip = n => ({ name: n, label: "", hidden: false, kind: n[0] === "H" ? "hardware" : "virtual",
+                              device: n === "H1" ? "mic" : "", gain_db: 0,
                               mute: false, solo: false, routes: { A1: false, B1: true },
                               eq: { low: 0, mid: 0, high: 0 },
                               fx: { lowcut: 0, denoise: 0, gate: 0, comp: 0, deess: 0, delay: 0, reverb: 0 },
@@ -53,8 +56,9 @@ QtObject {
                                "4": { type: "peak", freq: 1200, gain: 0, q: 1 },
                                "5": { type: "peak", freq: 3000, gain: 0, q: 1 },
                                "6": { type: "high_shelf", freq: 8000, gain: 0, q: 0.71 } })
-        buses = ["A1", "B1"].map(n => ({ name: n, kind: n[0] === "A" ? "hardware" : "virtual", device: "",
-                                         gain_db: 0, mute: false, eq: bands(), limiter: true }))
+        buses = ["A1", "B1"].map(n => ({ name: n, label: "", hidden: false, kind: n[0] === "A" ? "hardware" : "virtual",
+                                         device: n === "A1" ? "spk" : "",
+                                         gain_db: 0, mute: false, eq: bands(), limiter: true, limiter_ceiling: -1 }))
         macros = [{ id: "m1", label: "Talk", mode: "push", active: false }]
         log = []
     }
@@ -104,6 +108,17 @@ QtObject {
     function refreshSettings() {}
     function command(req) {
         log.push(req.cmd + " " + req.id + " " + req.pressed)
+        if (req.cmd === "set_strip" || req.cmd === "set_bus") {
+            const isStrip = req.cmd === "set_strip"
+            const i = isStrip ? req.strip : req.bus
+            const edit = isStrip ? editStrip : editBus
+            edit(i, c => {
+                if (req.label !== undefined) c.label = req.label
+                if (req.hidden !== undefined) c.hidden = req.hidden
+                if (req.limiter_ceiling !== undefined) c.limiter_ceiling = req.limiter_ceiling
+            })
+            return
+        }
         if (req.cmd === "trigger_macro") {
             const m = copy(macros)
             m.forEach(x => { if (x.id === req.id) x.active = req.pressed })

@@ -33,6 +33,10 @@ Last updated: 2026-11-28 (Stage 6 complete, version 0.6.0)
 | Mute | ✓ | **tested** | Engine tests + confirmed by hand in the GUI (2026-11-29) |
 | Solo | ✓ | **tested** | Engine tests + confirmed by hand in the GUI (2026-11-29) |
 | Routing buttons per strip | ✓ | **tested** | Engine tests + confirmed by hand in the GUI (2026-11-29) |
+| Rename strips and buses (saved) | ✓ | **tested** | 0.8. Unit + window tests (double-click, ⋯ menu); kept across restart and in profiles |
+| Hide unused strips, "+ Add" | – | **tested** (window tests) | 0.8. Hardware strips with no device hidden by default |
+| Colour-coded sections, named "Sends to" routing | n/a | **tested** (window tests, screenshot) | 0.8, look "D". Not yet tried by hand |
+| Status bar (rate, delay, CPU) and ? help | ✓ (Potato shows rate/CPU) | **tested** (window test) | 0.8 |
 | GUI reconnects when engine starts later | n/a | **tested** | |
 | Closing GUI keeps audio running | n/a | **tested** | Engine is a separate process |
 | Bus meter when bus has no device attached | ✓ | **tested** | Scratch buffers; `routing_test.py` |
@@ -71,6 +75,7 @@ Last updated: 2026-11-28 (Stage 6 complete, version 0.6.0)
 | Noise gate (0–10 knob) | ✓ | **tested** | -60 dB hum gated to silence, -20 dB passes |
 | Noise suppression (denoiser) | ✓ | **tested** | RNNoise, loaded only if installed: -37.6 dB on steady noise |
 | Limiter on every bus (on by default, -1 dBFS) | ✓ | **tested** | Output can never exceed the ceiling; clips when switched off |
+| Adjustable output max level (ear protection, -30 to 0 dB) | – | **tested** (unit + window) | 0.8. Unit: 0 dBFS capped at exactly -12 dB, changes apply mid-sound. Live PipeWire check still to do (needs the installed engine paused) |
 | Reverb (0–10 knob) | ✓ (FX send) | **tested** | Freeverb per strip (insert, not a shared send/return bus) |
 | Delay / echo (0–10 knob) | ✓ (FX send) | **tested** | 300 ms, per strip (insert) |
 | FX panel in the GUI | n/a | **tested** (by hand 2026-11-29) | Sliders reflect engine state; FX button lights when in use |

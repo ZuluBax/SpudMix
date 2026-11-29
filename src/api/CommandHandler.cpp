@@ -155,6 +155,20 @@ std::vector<AdvChange> parseFxAdv(const json& adv) {
     return out;
 }
 
+// A strip/bus name the user typed: trimmed, at most 32 bytes, no control characters.
+std::string requireLabel(const json& value) {
+    if (!value.is_string()) throw std::invalid_argument("label must be text");
+    std::string s = value.get<std::string>();
+    const auto b = s.find_first_not_of(' ');
+    const auto e = s.find_last_not_of(' ');
+    s = b == std::string::npos ? "" : s.substr(b, e - b + 1);
+    if (s.size() > 32) throw std::invalid_argument("label is too long (32 characters at most)");
+    for (unsigned char c : s) {
+        if (c < 0x20 || c == 0x7f) throw std::invalid_argument("label cannot contain control characters");
+    }
+    return s;
+}
+
 bool requireBool(const json& value, const char* key) {
     if (!value.is_boolean()) throw std::invalid_argument(std::string(key) + " must be true or false");
     return value.get<bool>();
@@ -216,7 +230,8 @@ json CommandHandler::capabilities() {
                     {"eq_types", types},
                     {"eq_freq", {round2(kEqMinHz), round2(kEqMaxHz)}},
                     {"eq_q", {round2(kEqMinQ), round2(kEqMaxQ)}},
-                    {"eq_gain", {round2(kEqMinDb), round2(kEqMaxDb)}}};
+                    {"eq_gain", {round2(kEqMinDb), round2(kEqMaxDb)}},
+                    {"bus_ceiling", {round2(kBusCeilingMinDb), round2(kBusCeilingMaxDb)}}};
     }();
     json out = caps;
     out["denoise"] = StripFx::denoiseAvailable();
@@ -244,6 +259,8 @@ json CommandHandler::state() const {
                 round2(sfx.param(static_cast<FxParam>(p)));
         }
         strips.push_back({{"name", strips_[s].name},
+                          {"label", strips_[s].label},
+                          {"hidden", strips_[s].hidden},
                           {"eq", eqJson(sfx.eq)},
                           {"fx", fx},
                           {"fx_params", params},
@@ -259,8 +276,11 @@ json CommandHandler::state() const {
     json buses = json::array();
     for (std::size_t b = 0; b < buses_.size(); ++b) {
         buses.push_back({{"name", buses_[b].name},
+                         {"label", buses_[b].label},
+                         {"hidden", buses_[b].hidden},
                          {"eq", busEqJson(mixer_.busFx(b))},
                          {"limiter", mixer_.busFx(b).limiter.load()},
+                         {"limiter_ceiling", round2(mixer_.busFx(b).limiterCeiling.load())},
                          {"kind", kindName(buses_[b].kind)},
                          {"device", buses_[b].device},
                          {"gain_db", round1(mixer_.busGainDb(b))},
@@ -296,6 +316,10 @@ CommandResult CommandHandler::setStrip(const json& request) {
     if (request.contains("mute")) mute = requireBool(request["mute"], "mute");
     if (request.contains("solo")) solo = requireBool(request["solo"], "solo");
     std::optional<bool> limiter;
+    std::optional<std::string> label;
+    std::optional<bool> hidden;
+    if (request.contains("label")) label = requireLabel(request["label"]);
+    if (request.contains("hidden")) hidden = requireBool(request["hidden"], "hidden");
     std::vector<std::pair<int, float>> eqBands;
     std::vector<std::pair<StripEffect, float>> fxValues;
     std::vector<AdvChange> advanced;
@@ -322,10 +346,12 @@ CommandResult CommandHandler::setStrip(const json& request) {
             routes.emplace_back(resolve(json(bus), buses_, "bus"), requireBool(on, "route"));
         }
     }
-    if (!gain && !mute && !solo && !limiter && routes.empty() && eqBands.empty() && fxValues.empty() &&
-        advanced.empty()) {
+    if (!gain && !mute && !solo && !limiter && !label && !hidden && routes.empty() && eqBands.empty() &&
+        fxValues.empty() && advanced.empty()) {
         throw std::invalid_argument("nothing to change");
     }
+    if (label) strips_[s].label = *label;
+    if (hidden) strips_[s].hidden = *hidden;
 
     StripFx& sfx = mixer_.stripFx(s);
     applyEq(sfx.eq, eqBands);
@@ -353,10 +379,23 @@ CommandResult CommandHandler::setBus(const json& request) {
     if (request.contains("gain_db")) gain = requireGain(request["gain_db"]);
     if (request.contains("mute")) mute = requireBool(request["mute"], "mute");
     if (request.contains("limiter")) limiter = requireBool(request["limiter"], "limiter");
+    std::optional<float> ceiling;
+    if (request.contains("limiter_ceiling")) {
+        ceiling = requireRange(request["limiter_ceiling"], "limiter_ceiling", kBusCeilingMinDb, kBusCeilingMaxDb);
+    }
     if (request.contains("eq")) eqBands = parseBusEq(request["eq"]);
-    if (!gain && !mute && !limiter && eqBands.empty()) throw std::invalid_argument("nothing to change");
+    std::optional<std::string> label;
+    std::optional<bool> hidden;
+    if (request.contains("label")) label = requireLabel(request["label"]);
+    if (request.contains("hidden")) hidden = requireBool(request["hidden"], "hidden");
+    if (!gain && !mute && !limiter && !ceiling && !label && !hidden && eqBands.empty()) {
+        throw std::invalid_argument("nothing to change");
+    }
+    if (label) buses_[b].label = *label;
+    if (hidden) buses_[b].hidden = *hidden;
     applyBusEq(mixer_.busFx(b), eqBands);
     if (limiter) mixer_.busFx(b).limiter.store(*limiter);
+    if (ceiling) mixer_.busFx(b).limiterCeiling.store(*ceiling);
     if (gain) mixer_.setBusGainDb(b, *gain);
     if (mute) mixer_.setBusMute(b, *mute);
     return {{{"ok", true}}, true, std::nullopt};

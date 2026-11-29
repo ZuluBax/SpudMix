@@ -26,6 +26,8 @@ struct Channel {
     std::string name;    // "H1", "V1", "A1", "B1"...
     ChannelKind kind;
     std::string device;  // hardware: chosen node name ("" = none); virtual: our own node
+    std::string label;   // the user's name for it, e.g. "Mic" ("" = none, show the code)
+    bool hidden = false; // the user hid it in the mixer window
 };
 
 struct CommandResult {

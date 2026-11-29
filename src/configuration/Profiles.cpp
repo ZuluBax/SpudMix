@@ -30,7 +30,8 @@ json ProfileManager::capture() const {
     json strips = json::array();
     for (const json& s : state["strips"]) {
         json entry = {{"name", s["name"]}, {"gain_db", s["gain_db"]}, {"mute", s["mute"]}, {"solo", s["solo"]},
-                      {"routes", s["routes"]}, {"eq", s["eq"]}, {"fx", s["fx"]}, {"limiter", s["limiter"]}};
+                      {"routes", s["routes"]}, {"eq", s["eq"]}, {"fx", s["fx"]}, {"limiter", s["limiter"]},
+                      {"label", s["label"]}, {"hidden", s["hidden"]}};
         // Advanced settings: custom ones are saved, the rest as null ("automatic"),
         // so loading a profile also undoes custom settings it did not have.
         json adv = json::object();
@@ -45,7 +46,8 @@ json ProfileManager::capture() const {
     json buses = json::array();
     for (const json& b : state["buses"]) {
         json entry = {{"name", b["name"]}, {"gain_db", b["gain_db"]}, {"mute", b["mute"]}, {"eq", b["eq"]},
-                      {"limiter", b["limiter"]}};
+                      {"limiter", b["limiter"]}, {"limiter_ceiling", b["limiter_ceiling"]},
+                      {"label", b["label"]}, {"hidden", b["hidden"]}};
         if (b["kind"] == "hardware") entry["device"] = b["device"];
         buses.push_back(entry);
     }
@@ -76,7 +78,8 @@ std::vector<std::string> ProfileManager::apply(const json& profile) {
             const int idx = indexOf(state[kind], entry["name"]);
             if (idx < 0) { problems.push_back("unknown " + std::string(isStrip ? "strip " : "bus ") + entry["name"].dump()); continue; }
             json req = {{"cmd", isStrip ? "set_strip" : "set_bus"}, {isStrip ? "strip" : "bus", entry["name"]}};
-            for (const char* key : {"gain_db", "mute", "solo", "routes", "eq", "fx", "fx_adv", "limiter"}) {
+            for (const char* key : {"gain_db", "mute", "solo", "routes", "eq", "fx", "fx_adv", "limiter", "limiter_ceiling",
+                                    "label", "hidden"}) {
                 if (entry.contains(key)) req[key] = entry[key];
             }
             if (req.contains("fx") && req["fx"].is_object() && !denoiseOk) req["fx"].erase("denoise");

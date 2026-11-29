@@ -23,6 +23,8 @@ EngineClient::EngineClient(QObject* parent) : QObject(parent) {
     retry_.setInterval(kRetryMs);
     retry_.setSingleShot(true);
     connect(&retry_, &QTimer::timeout, this, &EngineClient::tryConnect);
+    statusTimer_.setInterval(2000);
+    connect(&statusTimer_, &QTimer::timeout, this, [this] { send({{"cmd", "engine_info"}, {"id", "status"}}); });
     tryConnect();
 }
 
@@ -32,6 +34,7 @@ EngineClient::EngineClient(QObject* parent) : QObject(parent) {
 EngineClient::~EngineClient() {
     socket_.disconnect(this);
     retry_.stop();
+    statusTimer_.stop();
     socket_.abort();
 }
 
@@ -47,10 +50,15 @@ void EngineClient::onConnected() {
     send({{"cmd", "list_macros"}, {"id", "macros"}});
     refreshSettings();
     send({{"cmd", "subscribe"}, {"meters", true}});
+    send({{"cmd", "engine_info"}, {"id", "status"}});
+    statusTimer_.start();
     emit connectedChanged();
 }
 
 void EngineClient::onDisconnected() {
+    statusTimer_.stop();
+    audioStatus_.clear();
+    emit audioStatusChanged();
     strips_.clear();
     buses_.clear();
     stripMeters_.clear();
@@ -89,6 +97,11 @@ void EngineClient::handleMessage(const QJsonObject& message) {
     if (message.contains("profiles")) {
         profiles_ = message.value("profiles").toArray().toVariantList();
         emit settingsChanged();
+    }
+    if (id == "status") {
+        audioStatus_ = message.value("audio").toObject().toVariantMap();
+        emit audioStatusChanged();
+        return;
     }
     if (id == "info") {
         info_ = message.toVariantMap();
