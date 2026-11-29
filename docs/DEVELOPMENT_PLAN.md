@@ -21,10 +21,8 @@
 - **0.7.0 (2026-11-29): more filters.** Mic: low cut, de-esser, mic limiter; advanced settings for
   every effect; output buses: 6-band EQ. Unit, window and live PipeWire tests pass; CPU 4.3 % of one
   core with everything on. **Not yet tried by hand by the owner.**
-- **Known issue (found 2026-11-29):** when the engine restarts (an update, "Restart audio engine",
-  a crash), apps the user had moved to V2/V3 come back on the default device (V1), because the
-  virtual devices disappear for a moment. Fix idea: the engine remembers which app was on which
-  strip and moves it back when the devices return.
+- **Fixed in 0.8.3:** an engine restart used to move apps from V2/V3 back to V1 (targets were stored
+  by serial number); `AppPlacement` now rewrites them to device names.
 - **Backlog:** recorder/player, auto level (AGC), 6-band mic EQ, voice changer, output loudness /
   stereo / headphone surround, effect presets, shared FX send/return buses, LV2 inserts,
   VBAN resampling, MIDI over VBAN, Flatpak, choosing the clock master device, bus modes.

@@ -104,6 +104,7 @@ tests/qml/run.sh                                    # mixer window driven by sim
 python3 -I tests/integration/control_test.py        # control commands really change the audio
 python3 -I tests/integration/routing_test.py        # 8x8 routing, device switching, replug
 python3 -I tests/integration/effects_test.py        # effects change the real audio as intended
+python3 -I tests/integration/app_placement_test.py  # apps return to their strip after a restart
 python3 -I tests/integration/stage5_test.py         # macros, VBAN, MIDI, remote API end to end
 ./tests/integration/service_test.sh                 # crash recovery under systemd
 ./scripts/asan-check.sh                             # all tests with memory-error detection

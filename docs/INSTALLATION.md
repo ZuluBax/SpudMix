@@ -36,7 +36,7 @@ A distrobox is a container that shares your home folder and your audio.
 ```bash
 distrobox create --name spudmix-dev --image registry.fedoraproject.org/fedora-toolbox:45 \
   --additional-packages "cmake ninja-build gcc-c++ pipewire-devel pipewire-utils pkgconf-pkg-config git \
-  qt6-qtbase-devel qt6-qtdeclarative-devel json-devel rnnoise-devel alsa-lib-devel alsa-utils"
+  qt6-qtbase-devel qt6-qtdeclarative-devel json-devel rnnoise-devel alsa-lib-devel alsa-utils pulseaudio-utils"
 ```
 
 To remove it later: `distrobox rm spudmix-dev`.

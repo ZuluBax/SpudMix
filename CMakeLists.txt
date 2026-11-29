@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(SpudMix VERSION 0.8.2 LANGUAGES CXX)
+project(SpudMix VERSION 0.8.3 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -45,6 +45,7 @@ add_library(spudmix_pw STATIC
   src/audio/EngineNode.cpp
   src/devices/GraphRegistry.cpp
   src/routing/LinkManager.cpp
+  src/routing/AppPlacement.cpp
   src/routing/EngineRouting.cpp
   src/network/VbanPacket.cpp
   src/network/Vban.cpp
@@ -89,6 +90,15 @@ if(BUILD_TESTING)
   add_executable(test_profiles tests/test_profiles.cpp)
   target_link_libraries(test_profiles PRIVATE spudmix_api)
   add_test(NAME profiles COMMAND test_profiles)
+  add_executable(test_app_placement tests/test_app_placement.cpp)
+  target_link_libraries(test_app_placement PRIVATE spudmix_pw)
+  target_compile_options(test_app_placement PRIVATE -Wno-pedantic)
+  add_test(NAME app_placement COMMAND test_app_placement)
+  # Live helper for tests/integration/app_placement_test.py: runs AppPlacement
+  # with a test prefix, so it never touches the real SpudMix devices.
+  add_executable(app_placement_probe tests/integration/app_placement_probe.cpp)
+  target_link_libraries(app_placement_probe PRIVATE spudmix_pw)
+  target_compile_options(app_placement_probe PRIVATE -Wno-pedantic)
 endif()
 
 install(TARGETS spudmix-engine RUNTIME DESTINATION bin)

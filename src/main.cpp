@@ -19,6 +19,7 @@
 #include "audio/EngineNode.hpp"
 #include "audio/MixerCore.hpp"
 #include "devices/GraphRegistry.hpp"
+#include "routing/AppPlacement.hpp"
 #include "routing/EngineRouting.hpp"
 #include "routing/LinkManager.hpp"
 #include "routing/VirtualDevice.hpp"
@@ -140,6 +141,7 @@ struct App {
 
     std::unique_ptr<MixerCore> mixer;
     std::unique_ptr<GraphRegistry> graph;
+    std::unique_ptr<AppPlacement> placement;
     std::vector<std::unique_ptr<VirtualDevice>> virtualDevices;
     std::unique_ptr<EngineRouting> routing;
     nlohmann::json lastDevices;
@@ -176,6 +178,7 @@ struct App {
         engine.reset();
         routing.reset();
         virtualDevices.clear();
+        placement.reset();  // holds PipeWire proxies: before the core disconnects
         graph.reset();
         if (core != nullptr) {
             spa_hook_remove(&coreListener);
@@ -373,6 +376,8 @@ int run(App& app) {
     pw_core_add_listener(app.core, &app.coreListener, &kCoreEvents, &app);
 
     app.graph = std::make_unique<GraphRegistry>(app.core);
+    // Keep apps on the strip the user chose, across engine restarts.
+    app.placement = std::make_unique<AppPlacement>(app.core, "spudmix_");
 
     if (app.opt.list) {
         app.syncSeq = pw_core_sync(app.core, PW_ID_CORE, 0);  // "done" fires once the registry is complete

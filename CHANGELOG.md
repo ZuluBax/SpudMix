@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.8.3 (2026-11-29): apps stay on their strip
+- **Fixed:** after the engine restarted (an update, "Restart audio engine", a crash), apps you had
+  moved to "SpudMix V2/V3" (or recording from B1-B3) came back on the default device. PipeWire
+  stored the choice by the device's serial number, which changes when the device is re-created.
+  The engine now rewrites such choices to the device's **name**, so WirePlumber puts the app back by
+  itself. Live test `tests/integration/app_placement_test.py` (fails without the fix, passes with it).
+
 ## 0.8.2 (2026-11-29): start when I log in
 - **Settings → General → "Start when I log in":** open the SpudMix window at login (optionally
   minimised to the taskbar), and switch the audio engine's start-at-login on or off, with a warning
