@@ -22,6 +22,10 @@ for f in spudmix-engine spudmix; do
 done
 
 mkdir -p "$BIN" "$UNIT_DIR" "$APPS" "$ICONS"
+# Only restart a running engine if the engine itself changed: a restart briefly
+# cuts all sound that goes through SpudMix (often the whole PC's sound).
+ENGINE_CHANGED=1
+cmp -s "$BUILD/spudmix-engine" "$BIN/spudmix-engine" 2>/dev/null && ENGINE_CHANGED=0
 # install -m: atomic-ish replace, so a running engine keeps its old binary until restart.
 install -m 0755 "$BUILD/spudmix-engine" "$BIN/spudmix-engine"
 install -m 0755 "$BUILD/spudmix" "$BIN/spudmix"
@@ -29,6 +33,12 @@ install -m 0644 "$SRC/packaging/spudmix-engine.service" "$UNIT_DIR/spudmix-engin
 sed "s|@BINDIR@|$BIN|g" "$SRC/packaging/spudmix.desktop" > "$APPS/spudmix.desktop"
 chmod 0644 "$APPS/spudmix.desktop"
 install -m 0644 "$SRC/resources/spudmix.svg" "$ICONS/spudmix.svg"
+# Let KDE pick up the menu entry and icon straight away (harmless elsewhere).
+command -v kbuildsycoca6 >/dev/null 2>&1 && kbuildsycoca6 >/dev/null 2>&1 || true
+# Running KDE programs (taskbar, window manager) keep icons in memory; this
+# standard signal makes them reload, so a new logo shows without logging out.
+command -v dbus-send >/dev/null 2>&1 && \
+  dbus-send --session --type=signal /KIconLoader org.kde.KIconLoader.iconChanged int32:0 2>/dev/null || true
 
 if [[ -z "${SPUDMIX_NO_SYSTEMD:-}" ]]; then
   systemctl --user daemon-reload
@@ -36,8 +46,12 @@ if [[ -z "${SPUDMIX_NO_SYSTEMD:-}" ]]; then
     systemctl --user enable --now spudmix-engine.service
     echo "Engine enabled: it runs now and at every login."
   elif systemctl --user is-active --quiet spudmix-engine.service; then
-    systemctl --user restart spudmix-engine.service
-    echo "Engine restarted with the new version."
+    if (( ENGINE_CHANGED )); then
+      systemctl --user restart spudmix-engine.service
+      echo "Engine restarted with the new version."
+    else
+      echo "Engine unchanged: left running (no sound interruption)."
+    fi
   fi
 fi
 echo "SpudMix $("$BIN/spudmix-engine" --version | cut -d' ' -f2) installed to $BIN."

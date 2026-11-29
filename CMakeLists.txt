@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(SpudMix VERSION 0.8.0 LANGUAGES CXX)
+project(SpudMix VERSION 0.8.1 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -117,6 +117,7 @@ if(SPUDMIX_BUILD_GUI)
       src/gui/qml/MacroEditor.qml
       src/gui/qml/SettingsDialog.qml
       src/gui/qml/Theme.qml)
+  qt_add_resources(spudmix "icons" PREFIX "/icons" BASE resources FILES resources/spudmix.svg)
   target_include_directories(spudmix PRIVATE src/gui)
   target_link_libraries(spudmix PRIVATE Qt6::Quick Qt6::QuickControls2 Qt6::Network Qt6::DBus)
   # Qt's own headers trip -Wconversion; keep it for our engine code only.

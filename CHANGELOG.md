@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.8.1 (2026-11-29): logo and quieter updates
+- **New logo** "Spud faders" (a golden potato with three mixer faders), chosen from three options;
+  the window also sets it itself, so the taskbar shows it even if the menu entry is not matched.
+- The window now reports the real version (it said 0.2.0).
+- `install.sh` restarts the engine only if the engine changed (window-only updates no longer cut
+  the sound), and tells KDE to reload icons so a new logo shows at once.
+
 ## 0.8.0 (2026-11-29): new look ("D")
 - One VoiceMeeter-style row of colour-coded sections: **Mics & instruments** (H), **Apps** (V),
   **You hear** (A, blue) and **Apps hear** (B, purple), with plain-English hints.

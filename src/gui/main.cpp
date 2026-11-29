@@ -4,6 +4,7 @@
 //   spudmix --screenshot out.png  render once, save a PNG and exit (used for QA)
 #include <QCommandLineParser>
 #include <QGuiApplication>
+#include <QIcon>
 #include <QQmlApplicationEngine>
 #include <QQuickWindow>
 #include <QTimer>
@@ -11,8 +12,12 @@
 int main(int argc, char* argv[]) {
     QGuiApplication app(argc, argv);
     QGuiApplication::setApplicationName("SpudMix");
-    QGuiApplication::setApplicationVersion("0.2.0");
+    QGuiApplication::setApplicationVersion(SPUDMIX_VERSION);
+    // The desktop file name lets KDE/GNOME match the window to its menu entry
+    // (and its icon). The window icon is the fallback when that match fails:
+    // the installed theme icon, else the copy built into the program.
     QGuiApplication::setDesktopFileName("spudmix");
+    QGuiApplication::setWindowIcon(QIcon::fromTheme("spudmix", QIcon(":/icons/spudmix.svg")));
 
     QCommandLineParser parser;
     parser.addHelpOption();
